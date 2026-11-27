@@ -38,7 +38,7 @@ const (
 	// reliably.
 	maxCapturedKeys = 16
 	// Some terminals do not reply to the cursor position query.
-	defaultCursorQueryTimeout = 500 * time.Millisecond
+	cursorQueryTimeout = 500 * time.Millisecond
 )
 
 var cursorPositionReport = regexp.MustCompile(`\x1b\[(\d+);(\d+)R`)
@@ -82,7 +82,7 @@ func newForwarder(sandboxPty, hostOutput, hostInput *os.File, resized <-chan os.
 		hostInput:          hostInput,
 		stopped:            make(chan struct{}),
 		paused:             make(chan struct{}),
-		cursorQueryTimeout: defaultCursorQueryTimeout,
+		cursorQueryTimeout: cursorQueryTimeout,
 	}
 	if err := fwd.copyWindowSize(); err != nil {
 		return nil, fmt.Errorf("copy window size: %v", err)

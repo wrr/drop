@@ -17,6 +17,7 @@ package pty
 import (
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -27,6 +28,9 @@ const (
 	tooSmallMsg = "Drop: terminal too small"
 	// Spaces between the answer columns.
 	answerGap = 3
+	// How long the selected choice stays highlighted before the
+	// question is dismissed.
+	selectionDelay = 200 * time.Millisecond
 )
 
 // Choice is one of the answers to a question.
@@ -35,18 +39,18 @@ type Choice struct {
 	Key byte
 	// Shown in the question, for example "[a]llow".
 	Label string
-	// Echoed back after the question is answered.
-	Answer string
 }
 
 // Prompter shows questions to the user on the terminal.
 type Prompter struct {
-	fwd *forwarder
+	fwd            *forwarder
+	selectionDelay time.Duration
 }
 
 func newPrompter(fwd *forwarder) *Prompter {
 	return &Prompter{
-		fwd: fwd,
+		fwd:            fwd,
+		selectionDelay: selectionDelay,
 	}
 }
 
@@ -92,19 +96,13 @@ func (p *Prompter) Ask(formatQuestion func(maxWidth int) []string, choices []Cho
 			// Ignore all keys, the user can't see the choices.
 			continue
 		}
-		if choice, ok := choiceWithKey(key, choices); ok {
+		if choice, ok := d.selectChoice(key); ok {
+			// Ignore error, the choice is already made.
+			d.refresh()
+			time.Sleep(p.selectionDelay)
 			return choice, nil
 		}
 	}
-}
-
-func choiceWithKey(key byte, choices []Choice) (Choice, bool) {
-	for _, c := range choices {
-		if c.Key == key {
-			return c, true
-		}
-	}
-	return Choice{}, false
 }
 
 // dialog is one question shown on the terminal, with the geometry
@@ -113,8 +111,9 @@ type dialog struct {
 	fwd            *forwarder
 	formatQuestion func(maxWidth int) []string
 	choices        []Choice
+	selectedChoice int
 
-	rows, boxRows int
+	rows, cols, boxRows int
 	// Terminal is too small to show the question.
 	tooSmall bool
 	// Rows the content was scrolled up to make room for the dialog.
@@ -135,6 +134,7 @@ func showDialog(fwd *forwarder, formatQuestion func(maxWidth int) []string, choi
 		fwd:            fwd,
 		formatQuestion: formatQuestion,
 		choices:        choices,
+		selectedChoice: -1,
 	}
 	box := d.layout(rows, cols)
 	// If cursorRow fails, the dialog overwrites the bottom rows.
@@ -161,20 +161,33 @@ func scrollRows(rows, cursorRow, boxRows int) int {
 	return min(max(boxRows-free, 0), boxRows)
 }
 
-// refresh redraws the dialog after a terminal resize.
-//
-// Terminals handle resizes differently: some keep the existing lines
-// in place, some move them down, some add wrapping. To ensure
-// consistent resize behavior, the whole screen is cleared, and only
-// the dialog is redrawn at the bottom.
+// selectChoice records and returns the choice the user selected by
+// pressing the key. Returns false if key doesn't match any choice.
+func (d *dialog) selectChoice(key byte) (Choice, bool) {
+	for i, c := range d.choices {
+		if c.Key == key {
+			d.selectedChoice = i
+			return c, true
+		}
+	}
+	return Choice{}, false
+}
+
+// refresh redraws the dialog.
 func (d *dialog) refresh() error {
 	rows, cols, err := d.fwd.winSize()
 	if err != nil {
 		return err
 	}
-	// Clear the whole window, ignore error
-	d.fwd.write(eraseRows(0, rows))
-	d.scrolledRows = 0
+	if rows != d.rows || cols != d.cols {
+		// Dialog was resized. Terminals handle resizes differently: some
+		// keep the existing lines in place, some move them down, some add
+		// wrapping. To ensure consistent resize behavior, the whole
+		// screen is cleared, and only the dialog is redrawn at the
+		// bottom.
+		d.fwd.write(eraseRows(0, rows))
+		d.scrolledRows = 0
+	}
 	return d.fwd.write(d.layout(rows, cols))
 }
 
@@ -186,11 +199,13 @@ func (d *dialog) layout(rows, cols int) string {
 	for i, line := range question {
 		lines[i] = sanitize(line)
 	}
-	s, boxRows, fits := questionBox(lines, answerRows(d.choices), rows, cols)
+	answers := answerRows(d.choices, d.selectedChoice)
+	s, boxRows, fits := questionBox(lines, answers, rows, cols)
 	if !fits {
 		s, boxRows = tooSmallBox(rows, cols)
 	}
 	d.rows = rows
+	d.cols = cols
 	d.boxRows = boxRows
 	d.tooSmall = !fits
 	return s
@@ -227,9 +242,9 @@ func questionBox(lines, answers []string, rows, cols int) (string, int, bool) {
 	cursorIdx := cursorLine(lines)
 	lines = append(lines, answers...)
 	questionRows := 2 + len(lines)
-	needCols := utf8.RuneCountInString(boxTitle) + 2
+	needCols := visibleWidth(boxTitle) + 2
 	for _, line := range lines {
-		needCols = max(needCols, utf8.RuneCountInString(line)+frameWidth)
+		needCols = max(needCols, visibleWidth(line)+frameWidth)
 	}
 	if questionRows > rows || needCols > cols {
 		return "", 0, false
@@ -239,13 +254,13 @@ func questionBox(lines, answers []string, rows, cols int) (string, int, bool) {
 	rule := strings.Repeat("─", width-2)
 
 	var box strings.Builder
-	titleRule := strings.Repeat("─", width-2-utf8.RuneCountInString(boxTitle))
+	titleRule := strings.Repeat("─", width-2-visibleWidth(boxTitle))
 	box.WriteString(clearLine(top) + "┌" + boxTitle + titleRule + "┐")
 	for i, line := range lines {
 		box.WriteString(clearLine(top+1+i) + "│ " + pad(line, innerWidth) + " │")
 	}
 	box.WriteString(clearLine(rows-1) + "└" + rule + "┘")
-	col := frameWidth/2 + utf8.RuneCountInString(lines[cursorIdx])
+	col := frameWidth/2 + visibleWidth(lines[cursorIdx])
 	box.WriteString(moveTo(top+1+cursorIdx, col))
 	return box.String(), questionRows, true
 }
@@ -273,16 +288,22 @@ func tooSmallBox(rows, cols int) (string, int) {
 
 // answerRows lays out the choice labels two per row, aligned in
 // columns.
-func answerRows(choices []Choice) []string {
+func answerRows(choices []Choice, selectedChoice int) []string {
+	highlight := func(label string, i int) string {
+		if i != selectedChoice {
+			return label
+		}
+		return reverseVideo + label + reverseVideoOff
+	}
 	colWidth := 0
 	for i := 0; i < len(choices); i += 2 {
-		colWidth = max(colWidth, utf8.RuneCountInString(choices[i].Label))
+		colWidth = max(colWidth, visibleWidth(choices[i].Label))
 	}
 	var rows []string
 	for i := 0; i < len(choices); i += 2 {
-		row := choices[i].Label
+		row := highlight(choices[i].Label, i)
 		if i+1 < len(choices) {
-			row = pad(row, colWidth+answerGap) + choices[i+1].Label
+			row = pad(row, colWidth+answerGap) + highlight(choices[i+1].Label, i+1)
 		}
 		rows = append(rows, row)
 	}
@@ -291,7 +312,7 @@ func answerRows(choices []Choice) []string {
 
 // pad fills the text with spaces up to the given number of columns.
 func pad(text string, width int) string {
-	missing := width - utf8.RuneCountInString(text)
+	missing := width - visibleWidth(text)
 	if missing <= 0 {
 		return text
 	}
@@ -314,4 +335,27 @@ func sanitize(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// visibleWidth returns the number of columns the text takes on the
+// terminal.
+func visibleWidth(text string) int {
+	width := 0
+	for i := 0; i < len(text); {
+		// CSI sequences take no columns
+		if strings.HasPrefix(text[i:], csi) {
+			i += len(csi)
+			// Skip parameter and intermediate bytes, then the final byte,
+			// which is in the 0x40-0x7e range.
+			for i < len(text) && (text[i] < 0x40 || text[i] > 0x7e) {
+				i++
+			}
+			i++
+			continue
+		}
+		_, size := utf8.DecodeRuneInString(text[i:])
+		i += size
+		width++
+	}
+	return width
 }

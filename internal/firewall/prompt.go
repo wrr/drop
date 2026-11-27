@@ -23,10 +23,10 @@ import (
 )
 
 var promptChoices = []pty.Choice{
-	{Key: 'a', Label: "[a]llow", Answer: "allowed"},
-	{Key: 'd', Label: "[d]eny", Answer: "denied"},
-	{Key: 'A', Label: "[A]llow always", Answer: "always allowed"},
-	{Key: 'D', Label: "[D]eny always", Answer: "always denied"},
+	{Key: 'a', Label: "[a]llow"},
+	{Key: 'd', Label: "[d]eny"},
+	{Key: 'A', Label: "[A]llow always"},
+	{Key: 'D', Label: "[D]eny always"},
 }
 
 // prompter shows questions to the user.

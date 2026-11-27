@@ -65,6 +65,26 @@ func TestPad(t *testing.T) {
 	}
 }
 
+func TestVisibleWidth(t *testing.T) {
+	cases := []struct {
+		text string
+		want int
+	}{
+		{"", 0},
+		{"abc", 3},
+		{"zażółć", 6},
+		{reverseVideo + "[y]es" + reverseVideoOff, 5},
+		{promptStyle + "a" + resetStyle + "b", 2},
+		// Unterminated sequence.
+		{"a" + csi + "1;", 1},
+	}
+	for _, c := range cases {
+		if got := visibleWidth(c.text); got != c.want {
+			t.Errorf("visibleWidth(%q) = %d, want %d", c.text, got, c.want)
+		}
+	}
+}
+
 func TestCursorLine(t *testing.T) {
 	cases := []struct {
 		questionLines []string
@@ -109,13 +129,38 @@ func TestAnswerRows(t *testing.T) {
 		{Key: 'D', Label: "[D]eny always"},
 		{Key: 'x', Label: "[x]"},
 	}
-	want := []string{
-		"[a]llow          [d]eny",
-		"[A]llow always   [D]eny always",
-		"[x]",
+	highlight := func(label string) string {
+		return reverseVideo + label + reverseVideoOff
 	}
-	if got := answerRows(choices); !slices.Equal(got, want) {
-		t.Errorf("answerRows() = %q, want %q", got, want)
+	cases := []struct {
+		selected int
+		want     []string
+	}{
+		{-1, []string{
+			"[a]llow          [d]eny",
+			"[A]llow always   [D]eny always",
+			"[x]",
+		}},
+		{0, []string{
+			highlight("[a]llow") + "          [d]eny",
+			"[A]llow always   [D]eny always",
+			"[x]",
+		}},
+		{3, []string{
+			"[a]llow          [d]eny",
+			"[A]llow always   " + highlight("[D]eny always"),
+			"[x]",
+		}},
+		{4, []string{
+			"[a]llow          [d]eny",
+			"[A]llow always   [D]eny always",
+			highlight("[x]"),
+		}},
+	}
+	for _, c := range cases {
+		if got := answerRows(choices, c.selected); !slices.Equal(got, c.want) {
+			t.Errorf("answerRows(%d) = %q, want %q", c.selected, got, c.want)
+		}
 	}
 }
 
@@ -141,6 +186,22 @@ func TestQuestionBoxFits(t *testing.T) {
 		if fits && boxRows != 4 {
 			t.Errorf("%dx%d: box rows = %d, want 4", c.cols, c.rows, boxRows)
 		}
+	}
+}
+
+func TestQuestionBoxHighlightedAnswer(t *testing.T) {
+	lines := []string{"Allow example.com?"}
+	answers := []string{reverseVideo + "[a]llow" + reverseVideoOff}
+	// The same size as the smallest fitting box in TestQuestionBoxFits,
+	// the highlight takes no columns.
+	box, boxRows, fits := questionBox(lines, answers, 4, 22)
+	if !fits {
+		t.Fatal("box doesn't fit")
+	}
+	// Each box row should fill the whole width
+	totalVisible := boxRows * 22
+	if got := visibleWidth(box); got != totalVisible {
+		t.Errorf("box width = %d columns, want %d", got, totalVisible)
 	}
 }
 
@@ -182,6 +243,8 @@ func readUntil(t *testing.T, file *os.File, s string) {
 
 func TestAskRedrawsOnResize(t *testing.T) {
 	tf := newTestForwarder(t, true)
+	p := newPrompter(tf.fwd)
+	p.selectionDelay = 0
 	if err := setWinsize(tf.hostOutputReader, &unix.Winsize{Row: 10, Col: 40}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +257,7 @@ func TestAskRedrawsOnResize(t *testing.T) {
 		formatQuestion := func(maxWidth int) []string {
 			return []string{fmt.Sprintf("width %d", maxWidth)}
 		}
-		choice, err := newPrompter(tf.fwd).Ask(formatQuestion, []Choice{{Key: 'y', Label: "[y]es"}})
+		choice, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "[y]es"}})
 		done <- result{choice, err}
 	}()
 	readUntil(t, tf.hostOutputReader, cursorPositionQuery)
@@ -221,13 +284,15 @@ func TestAskRedrawsOnResize(t *testing.T) {
 
 func TestAskScrollsContentForDialog(t *testing.T) {
 	tf := newTestForwarder(t, true)
+	p := newPrompter(tf.fwd)
+	p.selectionDelay = 0
 	if err := setWinsize(tf.hostOutputReader, &unix.Winsize{Row: 10, Col: 40}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
 		formatQuestion := func(int) []string { return []string{"Allow?"} }
-		_, err := newPrompter(tf.fwd).Ask(formatQuestion, []Choice{{Key: 'y', Label: "[y]es"}})
+		_, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "[y]es"}})
 		done <- err
 	}()
 	readUntil(t, tf.hostOutputReader, cursorPositionQuery)

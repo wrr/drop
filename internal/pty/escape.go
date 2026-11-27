@@ -29,6 +29,9 @@ const (
 	promptStyle   = csi + "1;33m" // Bold with yellow foreground
 	// DSR, the terminal replies with CSI row;col R.
 	cursorPositionQuery = csi + "6n"
+	// Swaps foreground and background colors.
+	reverseVideo    = csi + "7m"
+	reverseVideoOff = csi + "27m"
 )
 
 // moveTo returns the sequence that moves the cursor to the row and
