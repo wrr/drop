@@ -205,6 +205,28 @@ func TestQuestionBoxHighlightedAnswer(t *testing.T) {
 	}
 }
 
+func TestLayoutHidesChoices(t *testing.T) {
+	d := &dialog{
+		formatQuestion: func(int) []string { return []string{"Allow?"} },
+		choices:        []Choice{{Key: 'y', Label: "[y]es"}},
+		selectedChoice: -1,
+	}
+	hidden := d.layout(10, 40)
+	hiddenRows := d.boxRows
+	d.showChoices = true
+	shown := d.layout(10, 40)
+	if strings.Contains(hidden, "[y]es") {
+		t.Error("choices shown before the input discard ended")
+	}
+	if !strings.Contains(shown, "[y]es") {
+		t.Error("choices not shown")
+	}
+	// Showing the choices must not resize the box.
+	if hiddenRows != d.boxRows {
+		t.Errorf("box rows = %d with hidden choices, %d with shown", hiddenRows, d.boxRows)
+	}
+}
+
 func TestTooSmallBox(t *testing.T) {
 	cases := []struct {
 		cols int

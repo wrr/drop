@@ -28,17 +28,34 @@ import (
 )
 
 const (
-	// pausedInputDiscard specifies a brief time for which the terminal
-	// input is discarded after forwarding is paused. This prevents keys
-	// pressed right after the interactive prompt is shown, likely still
-	// intended for the sandbox, from being captured and interpreted as
-	// the prompt action.
-	pausedInputDiscard = 700 * time.Millisecond
+	// pausedInputDiscard specifies for how long the terminal input is
+	// discarded after forwarding is paused. Each discarded key restarts
+	// the period, so it ends once the user stops typing. This prevents
+	// keys likely still intended for the sandbox from being captured
+	// and interpreted as the prompt action.
+	pausedInputDiscard = 500 * time.Millisecond
 	// How many single key presses a paused forwarder will capture
 	// reliably.
 	maxCapturedKeys = 16
 	// Some terminals do not reply to the cursor position query.
 	cursorQueryTimeout = 500 * time.Millisecond
+)
+
+// ptyEvent is an event that can be generated while the forwarder is
+// paused.
+type ptyEvent int
+
+const (
+	// Returned with errors.
+	eventNone ptyEvent = iota
+	// Keys pressed just after the forwarder was paused are
+	// discarded. eventKeyDiscardEnd indicates the end of this discard
+	// period.
+	eventKeyDiscardEnd
+	// A key was pressed after the discard period.
+	eventKey
+	// Terminal window was resized.
+	eventResize
 )
 
 var cursorPositionReport = regexp.MustCompile(`\x1b\[(\d+);(\d+)R`)
@@ -56,6 +73,9 @@ type forwarder struct {
 	stopped chan struct{}
 	// How long cursorRow waits for the reply.
 	cursorQueryTimeout time.Duration
+	// How long the input is discarded after pause and after each
+	// discarded key.
+	pausedInputDiscard time.Duration
 
 	mu     sync.Mutex
 	paused chan struct{}
@@ -66,7 +86,8 @@ type forwarder struct {
 	// Receives a value when the host terminal is resized while
 	// forwarding is paused.
 	pausedResize chan struct{}
-	discardUntil time.Time
+	discard      bool
+	discardTimer *time.Timer
 	// Receives all input while cursorRow waits for the reply, nil
 	// otherwise.
 	cursorReport chan []byte
@@ -83,6 +104,7 @@ func newForwarder(sandboxPty, hostOutput, hostInput *os.File, resized <-chan os.
 		stopped:            make(chan struct{}),
 		paused:             make(chan struct{}),
 		cursorQueryTimeout: cursorQueryTimeout,
+		pausedInputDiscard: pausedInputDiscard,
 	}
 	if err := fwd.copyWindowSize(); err != nil {
 		return nil, fmt.Errorf("copy window size: %v", err)
@@ -180,18 +202,18 @@ func (f *forwarder) routeInput(input []byte) bool {
 		}
 		return false
 	}
-	if time.Now().Before(f.discardUntil) {
-		// Discard keys entered immediately after the forwarding was
-		// paused.
+	if f.discard {
+		// Discard keys while the user keeps typing.
+		f.discardTimer.Reset(f.pausedInputDiscard)
 		return false
 	}
 	if len(input) == 0 || !sameBytes(input) {
 		// The dialog needs only a single key. Special keys (arrows,
 		// function keys), mouse events and pastes arrive as multi-byte
 		// reads, which are discarded, otherwise their individual bytes
-		// could be interpreted as keys. Only single byte reads are
-		// accepted and also repeated presses of the same key arriving in
-		// one read.
+		// could be interpreted as keys. Only single byte reads and
+		// repeated presses of the same key arriving in one read are
+		// accepted.
 		return false
 	}
 	select {
@@ -290,7 +312,8 @@ func (f *forwarder) pause() error {
 	// Not set to nil, so forwardInput doesn't block forever trying to
 	// read from a nil channel.
 	close(f.paused)
-	f.discardUntil = time.Now().Add(pausedInputDiscard)
+	f.discard = true
+	f.discardTimer = time.NewTimer(f.pausedInputDiscard)
 	f.resumed = make(chan struct{})
 	f.capturedKey = make(chan byte, maxCapturedKeys)
 	f.pausedResize = make(chan struct{}, 1)
@@ -343,6 +366,12 @@ func (f *forwarder) cursorRow() (int, error) {
 	defer func() {
 		f.mu.Lock()
 		f.cursorReport = nil
+		if f.discard {
+			// If we are in the input discard mode, extend the timer so
+			// cursorRow running long until the timeout doesn't make the
+			// input discard period shorter.
+			f.discardTimer.Reset(f.pausedInputDiscard)
+		}
 		f.mu.Unlock()
 	}()
 	if err := f.write(cursorPositionQuery); err != nil {
@@ -380,8 +409,13 @@ func (f *forwarder) winSize() (int, int, error) {
 	return int(size.Row), int(size.Col), nil
 }
 
-// waitEvent returns one key pressed by the user while forwarding is
-// paused, or resized set to true if the host terminal was resized.
+// waitEvent returns ptyEvent that occurs while the forwarding is
+// paused.
+//
+// Immediately after the pause(), keys are discarded and no eventKey
+// events are delivered. When the user stops typing, the discard
+// period ends and eventKeyDiscardEnd is delivered. Then, eventKey
+// events are delivered when the user presses keys.
 //
 // Key delivery is simplistic, to avoid complications with
 // multi-byte key parsing. It is only sufficient for the simple
@@ -392,26 +426,32 @@ func (f *forwarder) winSize() (int, int, error) {
 // whole such input chunk can be discarded, unless it contains only
 // identical keys.
 //
-// The call blocks until key is available, the terminal is resized or
-// forwarding is resumed or stopped.
-func (f *forwarder) waitEvent() (key byte, resized bool, err error) {
+// The call blocks until an event is available or forwarding is
+// resumed or stopped.
+func (f *forwarder) waitEvent() (ptyEvent, byte, error) {
 	f.mu.Lock()
 	keys := f.capturedKey
 	resizes := f.pausedResize
+	timer := f.discardTimer
 	f.mu.Unlock()
 	if keys == nil {
-		return 0, false, errors.New("forwarding not paused")
+		return eventNone, 0, errors.New("forwarding not paused")
 	}
 	select {
 	case b, ok := <-keys:
 		if !ok {
-			return 0, false, errors.New("forwarding resumed")
+			return eventNone, 0, errors.New("forwarding resumed")
 		}
-		return b, false, nil
+		return eventKey, b, nil
+	case <-timer.C:
+		f.mu.Lock()
+		f.discard = false
+		f.mu.Unlock()
+		return eventKeyDiscardEnd, 0, nil
 	case <-resizes:
-		return 0, true, nil
+		return eventResize, 0, nil
 	case <-f.stopped:
-		return 0, false, errors.New("forwarder stopped")
+		return eventNone, 0, errors.New("forwarder stopped")
 	}
 }
 

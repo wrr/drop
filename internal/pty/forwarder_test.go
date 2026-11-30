@@ -137,7 +137,8 @@ func write(t *testing.T, file *os.File, data string) {
 func noInputDiscard(f *forwarder) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.discardUntil = time.Time{}
+	f.discard = false
+	f.discardTimer.Stop()
 }
 
 func TestForwardOutput(t *testing.T) {
@@ -198,7 +199,7 @@ func TestPauseRoutesInput(t *testing.T) {
 	}
 	noInputDiscard(tf.fwd)
 	write(t, tf.hostInputWriter, "b")
-	if key, _, err := tf.fwd.waitEvent(); err != nil || key != 'b' {
+	if _, key, err := tf.fwd.waitEvent(); err != nil || key != 'b' {
 		t.Errorf("waitEvent = %q, %v, want b", key, err)
 	}
 
@@ -240,8 +241,8 @@ func TestRouteInput(t *testing.T) {
 	if n := len(f.capturedKey); n != 1 {
 		t.Fatalf("captured %d keys from repeated presses, want 1", n)
 	}
-	if b, _, err := f.waitEvent(); err != nil || b != 'a' {
-		t.Errorf("waitEvent = %q, %v, want a", b, err)
+	if _, key, err := f.waitEvent(); err != nil || key != 'a' {
+		t.Errorf("waitEvent = %q, %v, want a", key, err)
 	}
 
 	for range maxCapturedKeys {
@@ -253,13 +254,52 @@ func TestRouteInput(t *testing.T) {
 	if n := len(f.capturedKey); n != maxCapturedKeys {
 		t.Errorf("captured %d keys, want %d", n, maxCapturedKeys)
 	}
-	if b, _, err := f.waitEvent(); err != nil || b != 'c' {
-		t.Errorf("waitEvent = %q, %v, want c", b, err)
+	if _, key, err := f.waitEvent(); err != nil || key != 'c' {
+		t.Errorf("waitEvent = %q, %v, want c", key, err)
 	}
 
 	f.resume()
 	if !f.routeInput([]byte("e")) {
 		t.Error("input not forwarded after resume")
+	}
+}
+
+func TestInputDiscardEnds(t *testing.T) {
+	tf := newTestForwarder(t, true)
+	f := tf.fwd
+	f.pausedInputDiscard = 20 * time.Millisecond
+	if err := f.pause(); err != nil {
+		t.Fatal(err)
+	}
+	f.routeInput([]byte("a"))
+	if n := len(f.capturedKey); n != 0 {
+		t.Errorf("%d keys captured during the discard period", n)
+	}
+	if event, _, err := f.waitEvent(); err != nil || event != eventKeyDiscardEnd {
+		t.Fatalf("waitEvent = %v, %v, want eventKeyDiscardEnd", event, err)
+	}
+	f.routeInput([]byte("b"))
+	if event, key, err := f.waitEvent(); err != nil || event != eventKey || key != 'b' {
+		t.Errorf("waitEvent = %v, %q, %v, want eventKey b", event, key, err)
+	}
+}
+
+func TestKeyRestartsInputDiscard(t *testing.T) {
+	tf := newTestForwarder(t, true)
+	f := tf.fwd
+	f.pausedInputDiscard = 50 * time.Millisecond
+	if err := f.pause(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(f.pausedInputDiscard / 2)
+	lastKey := time.Now()
+	f.routeInput([]byte("a"))
+	if event, _, err := f.waitEvent(); err != nil || event != eventKeyDiscardEnd {
+		t.Fatalf("waitEvent = %v, %v, want eventKeyDiscardEnd", event, err)
+	}
+	// Only the lower bound is checked, the timer should never fire early.
+	if elapsed := time.Since(lastKey); elapsed < f.pausedInputDiscard {
+		t.Errorf("discard ended %v after the last key, want at least %v", elapsed, f.pausedInputDiscard)
 	}
 }
 
@@ -306,8 +346,8 @@ func TestWaitEventReportsResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	tf.resized <- syscall.SIGWINCH
-	if _, resized, err := tf.fwd.waitEvent(); err != nil || !resized {
-		t.Errorf("waitEvent resized = %v, %v, want true", resized, err)
+	if event, _, err := tf.fwd.waitEvent(); err != nil || event != eventResize {
+		t.Errorf("waitEvent = %v, %v, want eventResize", event, err)
 	}
 }
 

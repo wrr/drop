@@ -82,25 +82,29 @@ func (p *Prompter) Ask(formatQuestion func(maxWidth int) []string, choices []Cho
 		return Choice{}, err
 	}
 	for {
-		key, resized, err := p.fwd.waitEvent()
+		event, key, err := p.fwd.waitEvent()
 		if err != nil {
 			return Choice{}, err
 		}
-		if resized {
+		switch event {
+		case eventKeyDiscardEnd, eventResize:
+			if event == eventKeyDiscardEnd {
+				d.showChoices = true
+			}
 			if err := d.refresh(); err != nil {
 				return Choice{}, err
 			}
-			continue
-		}
-		if d.tooSmall {
-			// Ignore all keys, the user can't see the choices.
-			continue
-		}
-		if choice, ok := d.selectChoice(key); ok {
-			// Ignore error, the choice is already made.
-			d.refresh()
-			time.Sleep(p.selectionDelay)
-			return choice, nil
+		case eventKey:
+			if d.tooSmall {
+				// Ignore all keys, the user can't see the choices.
+				continue
+			}
+			if choice, ok := d.selectChoice(key); ok {
+				// Ignore error, the choice is already made.
+				d.refresh()
+				time.Sleep(p.selectionDelay)
+				return choice, nil
+			}
 		}
 	}
 }
@@ -110,6 +114,7 @@ func (p *Prompter) Ask(formatQuestion func(maxWidth int) []string, choices []Cho
 type dialog struct {
 	fwd            *forwarder
 	formatQuestion func(maxWidth int) []string
+	showChoices    bool
 	choices        []Choice
 	selectedChoice int
 
@@ -133,6 +138,7 @@ func showDialog(fwd *forwarder, formatQuestion func(maxWidth int) []string, choi
 	d := &dialog{
 		fwd:            fwd,
 		formatQuestion: formatQuestion,
+		showChoices:    false,
 		choices:        choices,
 		selectedChoice: -1,
 	}
@@ -200,6 +206,10 @@ func (d *dialog) layout(rows, cols int) string {
 		lines[i] = sanitize(line)
 	}
 	answers := answerRows(d.choices, d.selectedChoice)
+	if !d.showChoices {
+		// Do not show choices, but reserve space for them.
+		answers = make([]string, len(answers))
+	}
 	s, boxRows, fits := questionBox(lines, answers, rows, cols)
 	if !fits {
 		s, boxRows = tooSmallBox(rows, cols)
