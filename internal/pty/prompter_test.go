@@ -121,7 +121,7 @@ func TestScrollRows(t *testing.T) {
 	}
 }
 
-func TestAnswerRows(t *testing.T) {
+func TestFormatChoices(t *testing.T) {
 	choices := []Choice{
 		{Key: 'a', Label: "[a]llow"},
 		{Key: 'd', Label: "[d]eny"},
@@ -158,15 +158,15 @@ func TestAnswerRows(t *testing.T) {
 		}},
 	}
 	for _, c := range cases {
-		if got := answerRows(choices, c.selected); !slices.Equal(got, c.want) {
-			t.Errorf("answerRows(%d) = %q, want %q", c.selected, got, c.want)
+		if got := formatChoices(choices, c.selected); !slices.Equal(got, c.want) {
+			t.Errorf("formatChoices(%d) = %q, want %q", c.selected, got, c.want)
 		}
 	}
 }
 
 func TestQuestionBoxFits(t *testing.T) {
 	lines := []string{"Allow example.com?"}
-	answers := []string{"[a]llow"}
+	choiceLines := []string{"[a]llow"}
 	// 18 columns of text plus the frame, 2 lines plus the top and bottom
 	// border.
 	cases := []struct {
@@ -179,7 +179,7 @@ func TestQuestionBoxFits(t *testing.T) {
 		{4, 21, false},
 	}
 	for _, c := range cases {
-		_, boxRows, fits := questionBox(lines, answers, c.rows, c.cols)
+		_, boxRows, fits := questionBox(lines, choiceLines, c.rows, c.cols)
 		if fits != c.want {
 			t.Errorf("%dx%d: fits = %v, want %v", c.cols, c.rows, fits, c.want)
 		}
@@ -189,12 +189,12 @@ func TestQuestionBoxFits(t *testing.T) {
 	}
 }
 
-func TestQuestionBoxHighlightedAnswer(t *testing.T) {
+func TestQuestionBoxHighlightedChoice(t *testing.T) {
 	lines := []string{"Allow example.com?"}
-	answers := []string{reverseVideo + "[a]llow" + reverseVideoOff}
+	choiceLines := []string{reverseVideo + "[a]llow" + reverseVideoOff}
 	// The same size as the smallest fitting box in TestQuestionBoxFits,
 	// the highlight takes no columns.
-	box, boxRows, fits := questionBox(lines, answers, 4, 22)
+	box, boxRows, fits := questionBox(lines, choiceLines, 4, 22)
 	if !fits {
 		t.Fatal("box doesn't fit")
 	}

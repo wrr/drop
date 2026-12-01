@@ -26,8 +26,8 @@ const (
 	frameWidth  = 4
 	boxTitle    = " Drop "
 	tooSmallMsg = "Drop: terminal too small"
-	// Spaces between the answer columns.
-	answerGap = 3
+	// Spaces between the choice columns.
+	choiceGap = 3
 	// How long the selected choice stays highlighted before the
 	// question is dismissed.
 	selectionDelay = 200 * time.Millisecond
@@ -205,12 +205,12 @@ func (d *dialog) layout(rows, cols int) string {
 	for i, line := range question {
 		lines[i] = sanitize(line)
 	}
-	answers := answerRows(d.choices, d.selectedChoice)
+	choiceLines := formatChoices(d.choices, d.selectedChoice)
 	if !d.showChoices {
 		// Do not show choices, but reserve space for them.
-		answers = make([]string, len(answers))
+		choiceLines = make([]string, len(choiceLines))
 	}
-	s, boxRows, fits := questionBox(lines, answers, rows, cols)
+	s, boxRows, fits := questionBox(lines, choiceLines, rows, cols)
 	if !fits {
 		s, boxRows = tooSmallBox(rows, cols)
 	}
@@ -243,14 +243,14 @@ func eraseRows(rowStart, rowEnd int) string {
 // questionBox returns the sequences that draw the question in a box
 // over the bottom lines of the terminal, and the number of the box
 // rows. Returns false if the box doesn't fit.
-func questionBox(lines, answers []string, rows, cols int) (string, int, bool) {
+func questionBox(lines, choiceLines []string, rows, cols int) (string, int, bool) {
 	width := cols
 	innerWidth := width - frameWidth
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
 	cursorIdx := cursorLine(lines)
-	lines = append(lines, answers...)
+	lines = append(lines, choiceLines...)
 	questionRows := 2 + len(lines)
 	needCols := visibleWidth(boxTitle) + 2
 	for _, line := range lines {
@@ -296,9 +296,9 @@ func tooSmallBox(rows, cols int) (string, int) {
 	return clearLine(rows-1) + string(msg), 1
 }
 
-// answerRows lays out the choice labels two per row, aligned in
+// formatChoices lays out the choice labels two per row, aligned in
 // columns.
-func answerRows(choices []Choice, selectedChoice int) []string {
+func formatChoices(choices []Choice, selectedChoice int) []string {
 	highlight := func(label string, i int) string {
 		if i != selectedChoice {
 			return label
@@ -313,7 +313,7 @@ func answerRows(choices []Choice, selectedChoice int) []string {
 	for i := 0; i < len(choices); i += 2 {
 		row := highlight(choices[i].Label, i)
 		if i+1 < len(choices) {
-			row = pad(row, colWidth+answerGap) + highlight(choices[i+1].Label, i+1)
+			row = pad(row, colWidth+choiceGap) + highlight(choices[i+1].Label, i+1)
 		}
 		rows = append(rows, row)
 	}
