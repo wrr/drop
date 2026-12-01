@@ -256,7 +256,7 @@ func (f *Firewall) serveQueue(ctx context.Context, queue *nfqueue.Nfqueue) error
 		return 0
 	}
 	if err := queue.RegisterWithErrorFunc(ctx, handle, handleErr); err != nil {
-		return fmt.Errorf("register nfqueue handler: %v", err)
+		return fmt.Errorf("register nfqueue handler: %v (is nfnetlink_queue kernel module available?)", err)
 	}
 	return nil
 }
@@ -469,7 +469,7 @@ func installRules(nft *nftables.Conn) error {
 		Exprs: []expr.Any{&expr.Queue{Num: queueNum}},
 	})
 	if err := nft.Flush(); err != nil {
-		return fmt.Errorf("install nftables rules: %v", err)
+		return fmt.Errorf("install nftables rules: %v (are nf_tables, nft_ct, nft_queue and nft_reject_inet kernel modules available?)", err)
 	}
 	return nil
 }
