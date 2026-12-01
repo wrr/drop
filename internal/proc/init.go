@@ -84,8 +84,9 @@ func Init() error {
 	if cfg.Net.IsFirewallEnabled() {
 		dnsAddr = "127.0.0.1"
 		// Increase resolver timeout to give the user time to answer the
-		// firewall interactive prompts.
-		resolvOpts = "timeout:30 attempts:3"
+		// firewall interactive prompts. edns0 lets replies exceed 512
+		// bytes.
+		resolvOpts = "timeout:30 attempts:3 edns0"
 	}
 
 	if err := jailfs.WriteResolvConf(paths.RunEtc, dnsAddr, resolvOpts); err != nil {
