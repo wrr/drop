@@ -48,7 +48,7 @@ class TestFirewall(TestBase):
         # port forwarding configured.
         with EchoServer(TEST_IP) as echo:
             result = self.drop_run(
-                f'bash -c "echo -n hello | nc -w 1 {TEST_IP} {echo.port}"',
+                f'bash -c "echo -n hello | nc -N -w 1 {TEST_IP} {echo.port}"',
             )
         self.assertSuccess(result)
         self.assertEqual('hello', result.stdout)
@@ -60,7 +60,8 @@ class TestFirewall(TestBase):
         config = Config(firewall=fw_config)
         with EchoServer(TEST_IP) as echo:
             result = self.drop_run(
-                f'bash -c "echo -n hello | nc -v -w 1 {TEST_IP} {echo.port}"',
+                'bash -c "echo -n hello | '
+                f'nc -N -v -w 1 {TEST_IP} {echo.port}"',
                 config=config
             )
         self.assertEqual(1, result.returncode)
@@ -73,7 +74,7 @@ class TestFirewall(TestBase):
         config = Config(firewall=fw_config)
         with EchoServer(TEST_IP) as echo:
             result = self.drop_run(
-                f'bash -c "echo -n hello | nc -w 1 {TEST_IP} {echo.port}"',
+                f'bash -c "echo -n hello | nc -N -w 1 {TEST_IP} {echo.port}"',
                 config=config
             )
         self.assertSuccess(result)
@@ -87,7 +88,8 @@ class TestFirewall(TestBase):
         config = Config(firewall=fw_config)
         with EchoServer(TEST_IP) as echo:
             result = self.drop_run(
-                f'bash -c "echo -n hello | nc -v -w 1 {TEST_IP} {echo.port}"',
+                'bash -c "echo -n hello | '
+                f'nc -N -v -w 1 {TEST_IP} {echo.port}"',
                 config=config
             )
         self.assertEqual(1, result.returncode)

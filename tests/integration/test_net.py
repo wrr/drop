@@ -109,7 +109,8 @@ class TestNet(TestBase):
         # Expose a TCP port from the host to the sandbox
         with EchoServer('127.0.0.1') as echo:
             result = self.drop_run(
-                f'bash -c "echo -n hello | nc -4 -w 1 127.0.0.1 {echo.port}"',
+                'bash -c "echo -n hello | '
+                f'nc -4 -N -w 1 127.0.0.1 {echo.port}"',
                 config=Config(tcp_host_ports=[str(echo.port)]),
             )
         self.assertSuccess(result)
