@@ -23,7 +23,7 @@ SETUP_TEST_IFACE = (Path(__file__).resolve().parent.parent
                     / 'setup_test_iface.sh')
 
 # Keep in sync with setup_test_iface.sh
-TEST_IP = "198.51.100.1"
+TEST_IP = '198.51.100.1'
 
 class TestFirewall(TestBase):
     @classmethod
@@ -41,60 +41,68 @@ class TestFirewall(TestBase):
         os.environ.pop('DROP_INPROGRESS_FIREWALL', None)
         super().tearDownClass()
 
-    def test_request_allowed_with_no_firewall(self):
+    def run_echo(self, fw_config, proto, port):
+        config = Config(firewall=fw_config)
+        with EchoServer(TEST_IP, port, proto) as echo:
+            flags = '-u -W 1' if proto == 'udp' else '-N'
+            result = self.drop_run(
+                f'bash -c "echo -n hello | '
+                f'nc {flags} -w 1 -v {TEST_IP} {echo.port}"',
+                config=config)
+        return result, echo.requests
+
+    def assert_echo_allowed(self, fw_config=None, proto='tcp', port=0):
+        result, requests = self.run_echo(fw_config, proto, port)
+        self.assertEqual(0, result.returncode)
+        self.assertEqual('hello', result.stdout)
+        if proto == 'tcp':
+            self.assertIn('succeeded', result.stderr)
+        self.assertEqual(1, requests)
+
+    def assert_echo_denied(self, fw_config=None, proto='tcp', port=0):
+        result, requests = self.run_echo(fw_config, proto, port)
+        if proto == 'tcp':
+            self.assertEqual(1, result.returncode)
+            self.assertIn('Connection refused', result.stderr)
+        else:
+            self.assertEqual(0, result.returncode)
+            self.assertEqual('', result.stdout)
+            self.assertEqual('', result.stderr)
+        self.assertEqual(0, requests)
+
+    def test_allowed_with_no_firewall(self):
         self.drop_init()
         # Unlike with TestNet.test_forwarding_from_host, TEST_IP is an
-        # external address, accessible to the sandbox without
-        # port forwarding configured.
-        with EchoServer(TEST_IP) as echo:
-            result = self.drop_run(
-                f'bash -c "echo -n hello | nc -N -w 1 {TEST_IP} {echo.port}"',
-            )
-        self.assertSuccess(result)
-        self.assertEqual('hello', result.stdout)
-        self.assertEqual(1, echo.requests)
+        # external address, accessible to the sandbox without port
+        # forwarding configured.
+        self.assert_echo_allowed()
+        self.assert_echo_allowed(proto='udp')
 
     def test_default_action_deny(self):
         self.drop_init()
-        fw_config = FirewallConfig(default_action="deny")
-        config = Config(firewall=fw_config)
-        with EchoServer(TEST_IP) as echo:
-            result = self.drop_run(
-                'bash -c "echo -n hello | '
-                f'nc -N -v -w 1 {TEST_IP} {echo.port}"',
-                config=config
-            )
-        self.assertEqual(1, result.returncode)
-        self.assertIn('Connection refused', result.stderr)
-        self.assertEqual(0, echo.requests)
+        fw_config = FirewallConfig(default_action='deny')
+        self.assert_echo_denied(fw_config)
+        self.assert_echo_denied(fw_config, proto='udp')
 
     def test_default_action_allow(self):
         self.drop_init()
-        fw_config = FirewallConfig(default_action="allow")
-        config = Config(firewall=fw_config)
-        with EchoServer(TEST_IP) as echo:
-            result = self.drop_run(
-                f'bash -c "echo -n hello | nc -N -w 1 {TEST_IP} {echo.port}"',
-                config=config
-            )
-        self.assertSuccess(result)
-        self.assertEqual('hello', result.stdout)
-        self.assertEqual(1, echo.requests)
+        fw_config = FirewallConfig(default_action='allow')
+        self.assert_echo_allowed(fw_config)
+        self.assert_echo_allowed(fw_config, proto='udp')
 
-    def test_rule_deny(self):
+    def test_rule_deny_ip(self):
         self.drop_init()
-        fw_config = FirewallConfig(default_action="allow",
-                                   rules=[f"deny {TEST_IP}"])
-        config = Config(firewall=fw_config)
-        with EchoServer(TEST_IP) as echo:
-            result = self.drop_run(
-                'bash -c "echo -n hello | '
-                f'nc -N -v -w 1 {TEST_IP} {echo.port}"',
-                config=config
-            )
-        self.assertEqual(1, result.returncode)
-        self.assertIn('Connection refused', result.stderr)
-        self.assertEqual(0, echo.requests)
+        fw_config = FirewallConfig(default_action='allow',
+                                   rules=[f'deny {TEST_IP}'])
+        self.assert_echo_denied(fw_config)
+        self.assert_echo_denied(fw_config, proto='udp')
+
+    def test_rule_allow_ip(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='deny',
+                                   rules=[f'allow {TEST_IP}'])
+        self.assert_echo_allowed(fw_config)
+        self.assert_echo_allowed(fw_config, proto='udp')
 
 class TestFirewallGvisor(TestFirewall):
     runtime = 'gvisor'

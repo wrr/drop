@@ -121,7 +121,7 @@ class TestNet(TestBase):
         with EchoServer('127.0.0.1', proto='udp') as echo:
             result = self.drop_run(
                 'bash -c "echo -n hello | '
-                f'nc -4 -w 1 -u 127.0.0.1 {echo.port}"',
+                f'nc -4 -W 1 -w 1 -u 127.0.0.1 {echo.port}"',
                 config=Config(udp_host_ports=[str(echo.port)]),
             )
         self.assertSuccess(result)
