@@ -54,9 +54,36 @@ class TestFirewall(TestBase):
         self.assertEqual('hello', result.stdout)
         self.assertEqual(1, echo.requests)
 
-    def test_request_blocked(self):
+    def test_default_action_deny(self):
         self.drop_init()
         fw_config = FirewallConfig(default_action="deny")
+        config = Config(firewall=fw_config)
+        with EchoServer(TEST_IP) as echo:
+            result = self.drop_run(
+                f'bash -c "echo -n hello | nc -v -w 1 {TEST_IP} {echo.port}"',
+                config=config
+            )
+        self.assertEqual(1, result.returncode)
+        self.assertIn('Connection refused', result.stderr)
+        self.assertEqual(0, echo.requests)
+
+    def test_default_action_allow(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action="allow")
+        config = Config(firewall=fw_config)
+        with EchoServer(TEST_IP) as echo:
+            result = self.drop_run(
+                f'bash -c "echo -n hello | nc -w 1 {TEST_IP} {echo.port}"',
+                config=config
+            )
+        self.assertSuccess(result)
+        self.assertEqual('hello', result.stdout)
+        self.assertEqual(1, echo.requests)
+
+    def test_rule_deny(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action="allow",
+                                   rules=[f"deny {TEST_IP}"])
         config = Config(firewall=fw_config)
         with EchoServer(TEST_IP) as echo:
             result = self.drop_run(
