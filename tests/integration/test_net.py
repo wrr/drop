@@ -17,7 +17,7 @@ import select
 import socket
 
 from base import TestBase, Config
-from echo import Echo
+from echo_server import EchoServer
 
 
 class TestNet(TestBase):
@@ -107,7 +107,7 @@ class TestNet(TestBase):
     def test_port_forwarding_from_host(self):
         self.drop_init()
         # Expose a TCP port from the host to the sandbox
-        with Echo('127.0.0.1') as echo:
+        with EchoServer('127.0.0.1') as echo:
             result = self.drop_run(
                 f'bash -c "echo -n hello | nc -4 -w 1 127.0.0.1 {echo.port}"',
                 config=Config(tcp_host_ports=[str(echo.port)]),
@@ -117,7 +117,7 @@ class TestNet(TestBase):
         self.assertEqual(1, len(echo.clients))
 
         # Same scenario for UDP
-        with Echo('127.0.0.1', proto='udp') as echo:
+        with EchoServer('127.0.0.1', proto='udp') as echo:
             result = self.drop_run(
                 'bash -c "echo -n hello | '
                 f'nc -4 -w 1 -u 127.0.0.1 {echo.port}"',
@@ -130,7 +130,7 @@ class TestNet(TestBase):
     def test_port_not_exposed_from_host(self):
         self.drop_init()
         # The port is open on the host, but not exposed to the sandbox
-        with Echo('127.0.0.1') as echo:
+        with EchoServer('127.0.0.1') as echo:
             result = self.drop_run(f'nc -4 -v -w 1 127.0.0.1 {echo.port}')
         self.assertEqual(1, result.returncode)
         self.assertIn('Connection refused', result.stderr)

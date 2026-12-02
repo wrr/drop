@@ -48,12 +48,12 @@ class _UDPServer(socketserver.ThreadingUDPServer):
         super().__init__(server_address, handler_class)
 
 
-class Echo:
+class EchoServer:
     """An echo server for networking tests.
 
     Use as a context manager:
 
-        with Echo('198.51.100.1') as echo:
+        with EchoServer('198.51.100.1') as echo:
             ... connect to echo.port ...
         self.assertEqual(1, len(echo.clients))
     """
