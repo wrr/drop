@@ -20,7 +20,7 @@ import threading
 
 class _TCPHandler(socketserver.BaseRequestHandler):
     def handle(self):
-        self.server.echo.add_client(self.client_address)
+        self.server.echo.add_request()
         while data := self.request.recv(4096):
             self.request.sendall(data)
 
@@ -28,7 +28,7 @@ class _TCPHandler(socketserver.BaseRequestHandler):
 class _UDPHandler(socketserver.BaseRequestHandler):
     def handle(self):
         data, sock = self.request
-        self.server.echo.add_client(self.client_address)
+        self.server.echo.add_request()
         sock.sendto(data, self.client_address)
 
 
@@ -55,7 +55,7 @@ class EchoServer:
 
         with EchoServer('198.51.100.1') as echo:
             ... connect to echo.port ...
-        self.assertEqual(1, len(echo.clients))
+        self.assertEqual(1, echo.requests)
     """
 
     def __init__(self, listen_ip, listen_port=0, proto='tcp'):
@@ -67,7 +67,7 @@ class EchoServer:
         self._addr = (listen_ip, listen_port)
         self._proto = proto
         self._lock = threading.Lock()
-        self._clients = []
+        self._requests = 0
         self._server = None
         self._thread = None
 
@@ -98,13 +98,13 @@ class EchoServer:
         return self._server.server_address[1]
 
     @property
-    def clients(self):
-        """(ip, port) of each accepted TCP connection or received UDP
-        datagram, in the arrival order.
+    def requests(self):
+        """Number of accepted TCP connections or received UDP
+        datagrams.
         """
         with self._lock:
-            return list(self._clients)
+            return self._requests
 
-    def add_client(self, client_address):
+    def add_request(self):
         with self._lock:
-            self._clients.append(client_address)
+            self._requests += 1

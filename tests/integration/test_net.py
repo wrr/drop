@@ -114,7 +114,7 @@ class TestNet(TestBase):
             )
         self.assertSuccess(result)
         self.assertEqual('hello', result.stdout)
-        self.assertEqual(1, len(echo.clients))
+        self.assertEqual(1, echo.requests)
 
         # Same scenario for UDP
         with EchoServer('127.0.0.1', proto='udp') as echo:
@@ -125,7 +125,7 @@ class TestNet(TestBase):
             )
         self.assertSuccess(result)
         self.assertEqual('hello', result.stdout)
-        self.assertEqual(1, len(echo.clients))
+        self.assertEqual(1, echo.requests)
 
     def test_port_not_exposed_from_host(self):
         self.drop_init()
@@ -134,7 +134,7 @@ class TestNet(TestBase):
             result = self.drop_run(f'nc -4 -v -w 1 127.0.0.1 {echo.port}')
         self.assertEqual(1, result.returncode)
         self.assertIn('Connection refused', result.stderr)
-        self.assertEqual([], echo.clients)
+        self.assertEqual(0, echo.requests)
 
     def test_port_flags_validation(self):
         self.drop_init()

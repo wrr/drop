@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import os
 import shlex
 import shutil
@@ -26,6 +27,40 @@ from typing import List
 
 ENV_ID = 'drop-tests'
 
+class FirewallConfig:
+    def __init__(self, *,
+                 enabled: bool = None,
+                 log: bool = None,
+                 default_action: str = None,
+                 ask_fallback: str = None,
+                 rule_files: List[str] = None,
+                 saved_rules_file: str = None,
+                 rules: List[str] = None):
+        self.enabled = enabled
+        self.log = log
+        self.default_action = default_action
+        self.ask_fallback = ask_fallback
+        self.rule_files = rule_files
+        self.saved_rules_file = saved_rules_file
+        self.rules = rules
+
+    def toml_lines(self) -> List[str]:
+        options = {
+            'enabled': self.enabled,
+            'log': self.log,
+            'default_action': self.default_action,
+            'ask_fallback': self.ask_fallback,
+            'rule_files': self.rule_files,
+            'saved_rules_file': self.saved_rules_file,
+            'rules': self.rules,
+        }
+        lines = ['[net.firewall]']
+        for key, value in options.items():
+            if value is not None:
+                # JSON booleans, strings and arrays are valid TOML.
+                lines.append(f'{key} = {json.dumps(value)}')
+        return lines
+
 class Config:
     def __init__(self, *,
                  mounts: List[str] = None,
@@ -35,7 +70,8 @@ class Config:
                  tcp_published_ports: List[str] = None,
                  tcp_host_ports: List[str] = None,
                  udp_published_ports: List[str] = None,
-                 udp_host_ports: List[str] = None):
+                 udp_host_ports: List[str] = None,
+                 firewall: FirewallConfig = None):
         self.mounts = mounts or []
         # Always expose the directory where test coverage data is
         # stored, to ensure all tests can write coverage data.
@@ -48,6 +84,7 @@ class Config:
         self.tcp_host_ports = tcp_host_ports or []
         self.udp_published_ports = udp_published_ports or []
         self.udp_host_ports = udp_host_ports or []
+        self.firewall = firewall
 
     def toml(self) -> str:
         """Return configuration as TOML string"""
@@ -63,6 +100,8 @@ class Config:
             f'udp_published_ports = {str(self.udp_published_ports)}',
             f'udp_host_ports = {str(self.udp_host_ports)}'
         ]
+        if self.firewall:
+            toml_lines += self.firewall.toml_lines()
         return '\n'.join(toml_lines)
 
 
