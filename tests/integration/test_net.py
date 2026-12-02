@@ -17,6 +17,7 @@ import select
 import socket
 
 from base import TestBase, Config
+from echo import Echo
 
 
 class TestNet(TestBase):
@@ -105,44 +106,35 @@ class TestNet(TestBase):
 
     def test_port_forwarding_from_host(self):
         self.drop_init()
-        # expose TCP port 20113 from the host to the sandbox
-        tcp_server = self.run_background(
-            'bash -c "echo -n hello | nc -4 -v -l -p 20113"'
-        )
-        self.wait_port_bound(tcp_server, 20113)
-        result = self.drop_run(
-            'bash -c "nc -4 -w 1 127.0.0.1 20113"',
-            config=Config(tcp_host_ports=['20113']),
-        )
+        # Expose a TCP port from the host to the sandbox
+        with Echo('127.0.0.1') as echo:
+            result = self.drop_run(
+                f'bash -c "echo -n hello | nc -4 -w 1 127.0.0.1 {echo.port}"',
+                config=Config(tcp_host_ports=[str(echo.port)]),
+            )
         self.assertSuccess(result)
         self.assertEqual('hello', result.stdout)
-        self.kill_process(tcp_server)
+        self.assertEqual(1, len(echo.clients))
 
         # Same scenario for UDP
-        udp_server = self.run_background(
-            'bash -c "echo -n hello | nc -4 -v -W 1 -u -l -p 20113"'
-        )
-        self.wait_port_bound(udp_server, 20113)
-        result = self.drop_run(
-            'bash -c "echo -n test | nc -4 -w 1 -u 127.0.0.1 20113"',
-            config=Config(udp_host_ports=['20113']),
-        )
+        with Echo('127.0.0.1', proto='udp') as echo:
+            result = self.drop_run(
+                'bash -c "echo -n hello | '
+                f'nc -4 -w 1 -u 127.0.0.1 {echo.port}"',
+                config=Config(udp_host_ports=[str(echo.port)]),
+            )
         self.assertSuccess(result)
         self.assertEqual('hello', result.stdout)
-        self.kill_process(udp_server)
+        self.assertEqual(1, len(echo.clients))
 
     def test_port_not_exposed_from_host(self):
         self.drop_init()
-        # Port 20115 is open, but not exposed from the host to the
-        # sanbox
-        tcp_server = self.run_background(
-            'bash -c "echo -n "hello" | nc -4 -v -l -p 20115"')
-        self.wait_port_bound(tcp_server, 20115)
-        result = self.drop_run(
-            'bash -c "nc -4 -v -w 1 127.0.0.1 20115"')
+        # The port is open on the host, but not exposed to the sandbox
+        with Echo('127.0.0.1') as echo:
+            result = self.drop_run(f'nc -4 -v -w 1 127.0.0.1 {echo.port}')
         self.assertEqual(1, result.returncode)
         self.assertIn('Connection refused', result.stderr)
-        self.kill_process(tcp_server)
+        self.assertEqual([], echo.clients)
 
     def test_port_flags_validation(self):
         self.drop_init()
