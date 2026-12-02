@@ -109,7 +109,7 @@ class TestPty(TestBase):
     def test_no_terminal_when_streams_redirected(self):
         self.drop_init()
         # When all 3 streams are not terminals, tty should not be
-        # allocated in the sanbox
+        # allocated in the sandbox
         tty_result = self.drop_run('tty')
         ps_result = self.drop_run('ps -o tty=')
 

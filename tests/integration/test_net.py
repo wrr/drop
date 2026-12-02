@@ -68,7 +68,7 @@ class TestNet(TestBase):
         self.wait_port_bound(tcp_server, 20112)
         response = loopback_read_tcp(20112)
         self.assertEqual('hello', response)
-        # not self.assertSuccess becauce netcat prints connection
+        # not self.assertSuccess because netcat prints connection
         # information to stderr in verbose mode.
         result = self.wait_process_completed(tcp_server)
         self.assertEqual(0, result.returncode)
@@ -81,7 +81,7 @@ class TestNet(TestBase):
         self.wait_port_bound(udp_server, 20112)
         response = loopback_read_udp(20112)
         self.assertEqual('hello', response)
-        self.wait_process_completed(udp_server)
+        result = self.wait_process_completed(udp_server)
         self.assertEqual(0, result.returncode)
 
     def test_port_not_published(self):
@@ -95,7 +95,7 @@ class TestNet(TestBase):
             loopback_read_tcp(20114)
         self.kill_process(tcp_server)
 
-        # Same scenarion for UDP
+        # Same scenario for UDP
         udp_server = self.drop_run_background(
             'bash -c "echo -n "hello" | nc -4 -v -W 1 -u -l -p 20114"',
         )

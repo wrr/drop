@@ -202,7 +202,7 @@ class TestCore(base.TestBase):
         drop_env = result.stdout.strip()
         self.assertEqual(ENV_ID, drop_env)
 
-    def test_open_fds_not_passed_to_sanbox(self):
+    def test_open_fds_not_passed_to_sandbox(self):
         self.drop_init()
         try:
             # Start Drop with many additional open file descriptors,
