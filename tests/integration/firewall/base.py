@@ -20,8 +20,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from base import Config, FirewallConfig, TestBase, read
+# FirewallConfig is re-exported, so firewall tests import only from
+# this module.
+from base import Config, FirewallConfig, TestBase, read  # noqa: F401
 from echo_server import EchoServer
+
 
 SETUP_TEST_IFACE = (Path(__file__).resolve().parent.parent
                     / 'setup_test_iface.sh')
@@ -60,7 +63,9 @@ def log(log_path):
     return [LogEntry.parse(l) for l in read(log_path).splitlines()]
 
 
-class TestFirewall(TestBase):
+class FirewallTestBase(TestBase):
+    """Base class for Drop firewall integration tests."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -127,51 +132,3 @@ class TestFirewall(TestBase):
             self.assertEqual('', result.stderr)
         self.assertEqual(0, server.requests)
         self.check_connection_log('deny', proto, server.port, expect_logs)
-
-    def test_allowed_with_no_firewall(self):
-        self.drop_init()
-        # Unlike with TestNet.test_forwarding_from_host, TEST_IP is an
-        # external address, accessible to the sandbox without port
-        # forwarding configured.
-        self.assert_echo_allowed(expect_logs=False)
-        self.assert_echo_allowed(proto='udp', expect_logs=False)
-
-    def test_default_action_deny(self):
-        self.drop_init()
-        fw_config = FirewallConfig(default_action='deny')
-        self.assert_echo_denied(fw_config)
-        self.assert_echo_denied(fw_config, proto='udp')
-
-    def test_default_action_allow(self):
-        self.drop_init()
-        fw_config = FirewallConfig(default_action='allow')
-        self.assert_echo_allowed(fw_config)
-        self.assert_echo_allowed(fw_config, proto='udp')
-
-    def test_rule_deny_ip(self):
-        self.drop_init()
-        fw_config = FirewallConfig(default_action='allow',
-                                   rules=[f'deny {TEST_IP}'])
-        self.assert_echo_denied(fw_config)
-        self.assert_echo_denied(fw_config, proto='udp')
-
-    def test_rule_allow_ip(self):
-        self.drop_init()
-        fw_config = FirewallConfig(default_action='deny',
-                                   rules=[f'allow {TEST_IP}'])
-        self.assert_echo_allowed(fw_config)
-        self.assert_echo_allowed(fw_config, proto='udp')
-
-    def test_rule_allow_ip_with_port(self):
-        self.drop_init()
-        test_port = 1123
-        fw_config = FirewallConfig(default_action='deny',
-                                   rules=[f'allow {TEST_IP}:{test_port}'])
-        self.assert_echo_allowed(fw_config, port=test_port)
-        self.assert_echo_allowed(fw_config, proto='udp', port=test_port)
-        self.assert_echo_denied(fw_config, port=test_port + 1)
-        self.assert_echo_denied(fw_config, proto='udp', port=test_port + 1)
-
-
-class TestFirewallGvisor(TestFirewall):
-    runtime = 'gvisor'
