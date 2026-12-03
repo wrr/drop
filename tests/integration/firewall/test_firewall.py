@@ -13,10 +13,14 @@
 # limitations under the License.
 
 import os
+import shlex
 import subprocess
+
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
-from base import Config, FirewallConfig, TestBase
+from base import Config, FirewallConfig, TestBase, read
 from echo_server import EchoServer
 
 SETUP_TEST_IFACE = (Path(__file__).resolve().parent.parent
@@ -24,6 +28,37 @@ SETUP_TEST_IFACE = (Path(__file__).resolve().parent.parent
 
 # Keep in sync with setup_test_iface.sh
 TEST_IP = '198.51.100.1'
+
+
+@dataclass(frozen=True)
+class LogEntry:
+    time: datetime
+    level: str
+    msg: str
+    pid: int
+    destination: str
+    action: str
+
+    @classmethod
+    def parse(cls, line):
+        # shlex handles slog's quoting of values with spaces.
+        try:
+            fields = dict(kv.split('=', 1) for kv in shlex.split(line))
+            return cls(
+                time=datetime.fromisoformat(fields['time']),
+                level=fields['level'],
+                msg=fields['msg'],
+                pid=int(fields['pid']),
+                destination=fields['destination'],
+                action=fields['action'],
+            )
+        except (KeyError, ValueError) as ex:
+            raise ValueError(f'Invalid log line: {line}') from ex
+
+
+def log(log_path):
+    return [LogEntry.parse(l) for l in read(log_path).splitlines()]
+
 
 class TestFirewall(TestBase):
     @classmethod
@@ -41,6 +76,9 @@ class TestFirewall(TestBase):
         os.environ.pop('DROP_INPROGRESS_FIREWALL', None)
         super().tearDownClass()
 
+    def log_path(self):
+        return self.env_dir() / 'log' / 'firewall.log'
+
     def run_echo(self, fw_config, proto, port):
         config = Config(firewall=fw_config)
         with EchoServer(TEST_IP, port, proto) as echo:
@@ -49,18 +87,37 @@ class TestFirewall(TestBase):
                 f'bash -c "echo -n hello | '
                 f'nc {flags} -w 1 -v {TEST_IP} {echo.port}"',
                 config=config)
-        return result, echo.requests
+        return result, echo
 
-    def assert_echo_allowed(self, fw_config=None, proto='tcp', port=0):
-        result, requests = self.run_echo(fw_config, proto, port)
+    def check_connection_log(self, action, proto, port, expect_logs):
+        log_path = self.log_path()
+        if not log_path.exists():
+            if expect_logs:
+                self.fail(f'Firewall log file missing {log_path}')
+            return
+        if not expect_logs:
+            self.fail(f'Firewall log file unexpectedly present {log_path}')
+        entries = log(log_path)
+        self.assertTrue(entries, f'Firewall log empty {log_path}')
+        entry = entries[-1]
+        self.assertEqual('INFO', entry.level)
+        self.assertEqual('connect', entry.msg)
+        self.assertEqual(f'{TEST_IP}:{port}/{proto}', entry.destination)
+        self.assertEqual(action, entry.action)
+
+    def assert_echo_allowed(self, fw_config=None, proto='tcp', port=0,
+                            expect_logs=True):
+        result, server = self.run_echo(fw_config, proto, port)
         self.assertEqual(0, result.returncode)
         self.assertEqual('hello', result.stdout)
         if proto == 'tcp':
             self.assertIn('succeeded', result.stderr)
-        self.assertEqual(1, requests)
+        self.assertEqual(1, server.requests)
+        self.check_connection_log('allow', proto, server.port, expect_logs)
 
-    def assert_echo_denied(self, fw_config=None, proto='tcp', port=0):
-        result, requests = self.run_echo(fw_config, proto, port)
+    def assert_echo_denied(self, fw_config=None, proto='tcp', port=0,
+                           expect_logs=True):
+        result, server = self.run_echo(fw_config, proto, port)
         if proto == 'tcp':
             self.assertEqual(1, result.returncode)
             self.assertIn('Connection refused', result.stderr)
@@ -68,15 +125,16 @@ class TestFirewall(TestBase):
             self.assertEqual(0, result.returncode)
             self.assertEqual('', result.stdout)
             self.assertEqual('', result.stderr)
-        self.assertEqual(0, requests)
+        self.assertEqual(0, server.requests)
+        self.check_connection_log('deny', proto, server.port, expect_logs)
 
     def test_allowed_with_no_firewall(self):
         self.drop_init()
         # Unlike with TestNet.test_forwarding_from_host, TEST_IP is an
         # external address, accessible to the sandbox without port
         # forwarding configured.
-        self.assert_echo_allowed()
-        self.assert_echo_allowed(proto='udp')
+        self.assert_echo_allowed(expect_logs=False)
+        self.assert_echo_allowed(proto='udp', expect_logs=False)
 
     def test_default_action_deny(self):
         self.drop_init()
@@ -103,6 +161,7 @@ class TestFirewall(TestBase):
                                    rules=[f'allow {TEST_IP}'])
         self.assert_echo_allowed(fw_config)
         self.assert_echo_allowed(fw_config, proto='udp')
+
 
 class TestFirewallGvisor(TestFirewall):
     runtime = 'gvisor'
