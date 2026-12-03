@@ -15,6 +15,7 @@
 package proc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -156,7 +157,7 @@ func Main() error {
 		} else {
 			logger = slog.New(slog.DiscardHandler)
 		}
-		fw, err = firewall.New(cmd.pid(), cfg.Net.Firewall, rules, &net.Resolver{PreferGo: true}, logger)
+		fw, err = firewall.New(cmd.pid(), cfg.Net.Firewall, rules, upstreamResolver(), logger)
 		if err != nil {
 			return err
 		}
@@ -237,4 +238,18 @@ func Main() error {
 			}
 		}
 	}
+}
+
+// upstreamResolver returns the resolver the firewall uses for allowed
+// DNS queries. End to end tests can point it at a test DNS server
+// with DROP_TEST_FIREWALL_UPSTREAM_DNS=host:port.
+func upstreamResolver() *net.Resolver {
+	r := &net.Resolver{PreferGo: true}
+	if addr := os.Getenv("DROP_TEST_FIREWALL_UPSTREAM_DNS"); addr != "" {
+		r.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, addr)
+		}
+	}
+	return r
 }
