@@ -162,6 +162,16 @@ class TestFirewall(TestBase):
         self.assert_echo_allowed(fw_config)
         self.assert_echo_allowed(fw_config, proto='udp')
 
+    def test_rule_allow_ip_with_port(self):
+        self.drop_init()
+        test_port = 1123
+        fw_config = FirewallConfig(default_action='deny',
+                                   rules=[f'allow {TEST_IP}:{test_port}'])
+        self.assert_echo_allowed(fw_config, port=test_port)
+        self.assert_echo_allowed(fw_config, proto='udp', port=test_port)
+        self.assert_echo_denied(fw_config, port=test_port + 1)
+        self.assert_echo_denied(fw_config, proto='udp', port=test_port + 1)
+
 
 class TestFirewallGvisor(TestFirewall):
     runtime = 'gvisor'
