@@ -39,8 +39,11 @@ class LogEntry:
     level: str
     msg: str
     pid: int
-    destination: str
     action: str
+    # Set for connections.
+    destination: str | None = None
+    # Set for DNS queries.
+    domain: str | None = None
 
     @classmethod
     def parse(cls, line):
@@ -52,8 +55,9 @@ class LogEntry:
                 level=fields['level'],
                 msg=fields['msg'],
                 pid=int(fields['pid']),
-                destination=fields['destination'],
                 action=fields['action'],
+                destination=fields.get('destination'),
+                domain=fields.get('domain'),
             )
         except (KeyError, ValueError) as ex:
             raise ValueError(f'Invalid log line: {line}') from ex
@@ -81,6 +85,14 @@ class FirewallTestBase(TestBase):
         os.environ.pop('DROP_INPROGRESS_FIREWALL', None)
         super().tearDownClass()
 
+    def setUp(self):
+        super().setUp()
+        # Nothing listens there, so DNS lookups fail fast and never
+        # reach the real network.
+        os.environ['DROP_TEST_FIREWALL_UPSTREAM_DNS'] = '127.0.0.1:1'
+        self.addCleanup(os.environ.pop, 'DROP_TEST_FIREWALL_UPSTREAM_DNS',
+                        None)
+
     def log_path(self):
         return self.env_dir() / 'log' / 'firewall.log'
 
@@ -94,17 +106,21 @@ class FirewallTestBase(TestBase):
                 config=config)
         return result, echo
 
-    def check_connection_log(self, action, proto, port, expect_logs):
+    def assert_log_missing(self):
+        log_path = self.log_path()
+        self.assertFalse(log_path.exists(),
+                         f'Firewall log file unexpectedly present {log_path}')
+
+    def last_log_entry(self):
         log_path = self.log_path()
         if not log_path.exists():
-            if expect_logs:
-                self.fail(f'Firewall log file missing {log_path}')
-            return
-        if not expect_logs:
-            self.fail(f'Firewall log file unexpectedly present {log_path}')
+            self.fail(f'Firewall log file missing {log_path}')
         entries = log(log_path)
         self.assertTrue(entries, f'Firewall log empty {log_path}')
-        entry = entries[-1]
+        return entries[-1]
+
+    def assert_connection_log(self, action, proto, port):
+        entry = self.last_log_entry()
         self.assertEqual('INFO', entry.level)
         self.assertEqual('connect', entry.msg)
         self.assertEqual(f'{TEST_IP}:{port}/{proto}', entry.destination)
@@ -118,7 +134,10 @@ class FirewallTestBase(TestBase):
         if proto == 'tcp':
             self.assertIn('succeeded', result.stderr)
         self.assertEqual(1, server.requests)
-        self.check_connection_log('allow', proto, server.port, expect_logs)
+        if expect_logs:
+            self.assert_connection_log('allow', proto, server.port)
+        else:
+            self.assert_log_missing()
 
     def assert_echo_denied(self, fw_config=None, proto='tcp', port=0,
                            expect_logs=True):
@@ -131,4 +150,7 @@ class FirewallTestBase(TestBase):
             self.assertEqual('', result.stdout)
             self.assertEqual('', result.stderr)
         self.assertEqual(0, server.requests)
-        self.check_connection_log('deny', proto, server.port, expect_logs)
+        if expect_logs:
+            self.assert_connection_log('deny', proto, server.port)
+        else:
+            self.assert_log_missing()
