@@ -42,6 +42,9 @@ class LogEntry:
     action: str
     # Set for connections.
     destination: str | None = None
+    # Set for connections to addresses resolved from domains,
+    # comma-separated.
+    domains: str | None = None
     # Set for DNS queries.
     domain: str | None = None
 
@@ -57,6 +60,7 @@ class LogEntry:
                 pid=int(fields['pid']),
                 action=fields['action'],
                 destination=fields.get('destination'),
+                domains=fields.get('domains'),
                 domain=fields.get('domain'),
             )
         except (KeyError, ValueError) as ex:
@@ -96,13 +100,14 @@ class FirewallTestBase(TestBase):
     def log_path(self):
         return self.env_dir() / 'log' / 'firewall.log'
 
-    def run_echo(self, fw_config, proto, port):
+    def run_echo(self, fw_config, proto, domain, port):
         config = Config(firewall=fw_config)
         with EchoServer(TEST_IP, port, proto) as echo:
             flags = '-u -W 1' if proto == 'udp' else '-N'
+            addr = domain or TEST_IP
             result = self.drop_run(
                 f'bash -c "echo -n hello | '
-                f'nc {flags} -w 1 -v {TEST_IP} {echo.port}"',
+                f'nc {flags} -w 1 -v {addr} {echo.port}"',
                 config=config)
         return result, echo
 
@@ -111,37 +116,54 @@ class FirewallTestBase(TestBase):
         self.assertFalse(log_path.exists(),
                          f'Firewall log file unexpectedly present {log_path}')
 
-    def last_log_entry(self):
+    def log_entry(self, idx=-1):
         log_path = self.log_path()
         if not log_path.exists():
             self.fail(f'Firewall log file missing {log_path}')
         entries = log(log_path)
         self.assertTrue(entries, f'Firewall log empty {log_path}')
-        return entries[-1]
+        try:
+            return entries[idx]
+        except IndexError:
+            self.fail(f'No log entry {idx}, {len(entries)} entries')
 
-    def assert_connection_log(self, action, proto, port):
-        entry = self.last_log_entry()
+    def assert_connection_log(self, action, proto, port, domains=None,
+                              log_idx=-1):
+        entry = self.log_entry(log_idx)
         self.assertEqual('INFO', entry.level)
         self.assertEqual('connect', entry.msg)
         self.assertEqual(f'{TEST_IP}:{port}/{proto}', entry.destination)
+        self.assertEqual(domains, entry.domains)
         self.assertEqual(action, entry.action)
 
-    def assert_echo_allowed(self, fw_config=None, proto='tcp', port=0,
+    def assert_dns_log(self, action, domain, log_idx=-1):
+        entry = self.log_entry(log_idx)
+        self.assertEqual('INFO', entry.level)
+        self.assertEqual('dns', entry.msg)
+        self.assertEqual(domain, entry.domain)
+        self.assertEqual(action, entry.action)
+
+    def assert_echo_allowed(self, fw_config=None,
+                            proto='tcp', domain=None, port=0,
                             expect_logs=True):
-        result, server = self.run_echo(fw_config, proto, port)
+        result, server = self.run_echo(fw_config, proto, domain, port)
         self.assertEqual(0, result.returncode)
         self.assertEqual('hello', result.stdout)
         if proto == 'tcp':
             self.assertIn('succeeded', result.stderr)
         self.assertEqual(1, server.requests)
         if expect_logs:
-            self.assert_connection_log('allow', proto, server.port)
+            if domain:
+                self.assert_dns_log('allow', domain, -2)
+            self.assert_connection_log('allow', proto, server.port,
+                                       domains=domain)
         else:
             self.assert_log_missing()
 
     def assert_echo_denied(self, fw_config=None, proto='tcp', port=0,
                            expect_logs=True):
-        result, server = self.run_echo(fw_config, proto, port)
+        result, server = self.run_echo(fw_config, proto, domain=None,
+                                       port=port)
         if proto == 'tcp':
             self.assertEqual(1, result.returncode)
             self.assertIn('Connection refused', result.stderr)

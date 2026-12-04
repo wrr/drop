@@ -34,13 +34,6 @@ class TestDns(FirewallTestBase):
         result = self.drop_run(f'getent ahostsv4 {domain}', config=config)
         return result, self.dns.queries - queries_before
 
-    def assert_dns_log(self, action, domain):
-        entry = self.last_log_entry()
-        self.assertEqual('INFO', entry.level)
-        self.assertEqual('dns', entry.msg)
-        self.assertEqual(domain, entry.domain)
-        self.assertEqual(action, entry.action)
-
     def assert_lookup_allowed(self, fw_config, domain=TEST_DOMAIN):
         result, queries = self.run_lookup(fw_config, domain)
         self.assertEqual(0, result.returncode, result.stderr)
@@ -77,6 +70,19 @@ class TestDns(FirewallTestBase):
         fw_config = FirewallConfig(default_action='deny',
                                    rules=[f'allow {TEST_DOMAIN}'])
         self.assert_lookup_allowed(fw_config)
+
+    def test_resolved_ip_allowed(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='deny',
+                                   rules=[f'allow {TEST_DOMAIN}'])
+        # TEST_IP is not resolved from any allowed domain, the echo
+        # request should be denied.
+        self.assert_echo_denied(fw_config)
+        self.assert_echo_denied(fw_config, proto='udp')
+        # The same TEST_IP is now resolved from allowed TEST_DOMAIN,
+        # the request should be allowed.
+        self.assert_echo_allowed(fw_config, domain=TEST_DOMAIN)
+        self.assert_echo_allowed(fw_config, proto='udp', domain=TEST_DOMAIN)
 
 
 class TestDnsGvisor(TestDns):
