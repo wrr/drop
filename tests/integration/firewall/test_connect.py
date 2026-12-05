@@ -60,6 +60,23 @@ class TestConnect(FirewallTestBase):
         self.assert_echo_denied(fw_config, port=test_port + 1)
         self.assert_echo_denied(fw_config, proto='udp', port=test_port + 1)
 
+    def test_rule_allow_ip_range(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='deny',
+                                   rules=['allow 198.51.100.0/24'])
+        self.assert_echo_allowed(fw_config)
+        self.assert_echo_allowed(fw_config, proto='udp')
+
+    def test_firewall_disabled(self):
+        self.drop_init()
+        fw_config = FirewallConfig(enabled=False, default_action='deny')
+        self.assert_echo_allowed(fw_config, expect_logs=False)
+
+    def test_log_disabled(self):
+        self.drop_init()
+        fw_config = FirewallConfig(log=False, default_action='deny')
+        self.assert_echo_denied(fw_config, expect_logs=False)
+
 
 class TestConnectGvisor(TestConnect):
     runtime = 'gvisor'
