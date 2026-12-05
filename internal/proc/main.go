@@ -162,6 +162,9 @@ func Main() error {
 			return err
 		}
 		defer fw.Stop()
+		if ptyReceiver == nil {
+			fw.DisablePrompts()
+		}
 
 		// Bind after pasta has brought up the loopback interface in the
 		// sandbox.
@@ -218,17 +221,19 @@ func Main() error {
 			return err
 		case result := <-ptyCh:
 			ptyError = result.err
+			var prompter *pty.Prompter
 			if ptyError == nil {
 				var cleanForwardPty func()
-				var prompter *pty.Prompter
 				prompter, cleanForwardPty, ptyError = pty.ForwardPty(result.parentPty)
-				if ptyError == nil {
-					if cleanForwardPty != nil {
-						defer cleanForwardPty()
-					}
-					if fw != nil && prompter != nil {
-						fw.SetPrompter(prompter)
-					}
+				if cleanForwardPty != nil {
+					defer cleanForwardPty()
+				}
+			}
+			if fw != nil {
+				if prompter != nil {
+					fw.SetPrompter(prompter)
+				} else {
+					fw.DisablePrompts()
 				}
 			}
 			if ptyError != nil {

@@ -40,14 +40,15 @@ type stubResolver struct {
 	lastHost string
 }
 
-func newTestFirewall(defaultAction, askFallback Action, p prompter) (*Firewall, *stubResolver) {
+func newTestFirewall(defaultAction, askFallback Action) (*Firewall, *stubResolver) {
 	resolver := &stubResolver{}
-	rules := newEmptyRuleSet(defaultAction)
-	addrs := newResolvedAddrs()
-	fw := &Firewall{rules: rules, resolver: resolver, resolvedAddrs: addrs,
-		askFallback: askFallback, log: newFirewallLogger(slog.New(slog.DiscardHandler))}
-	if p != nil {
-		fw.SetPrompter(p)
+	fw := &Firewall{
+		rules:             newEmptyRuleSet(defaultAction),
+		resolver:          resolver,
+		resolvedAddrs:     newResolvedAddrs(),
+		askFallback:       askFallback,
+		log:               newFirewallLogger(slog.New(slog.DiscardHandler)),
+		promptsConfigured: make(chan struct{}),
 	}
 	return fw, resolver
 }
@@ -64,7 +65,7 @@ func (s *stubResolver) LookupNetIP(ctx context.Context, network, host string) ([
 }
 
 func TestLookupNetIPPassesValidNameUnchanged(t *testing.T) {
-	fw, resolver := newTestFirewall(Allow, Deny, nil)
+	fw, resolver := newTestFirewall(Allow, Deny)
 	if _, err := fw.LookupNetIP(context.Background(), "ip4", "example.com."); err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
@@ -74,7 +75,7 @@ func TestLookupNetIPPassesValidNameUnchanged(t *testing.T) {
 }
 
 func TestLookupNetIPRejectsInvalidName(t *testing.T) {
-	fw, resolver := newTestFirewall(Allow, Deny, nil)
+	fw, resolver := newTestFirewall(Allow, Deny)
 	_, err := fw.LookupNetIP(context.Background(), "ip4", "*.com.")
 	var dnsErr *net.DNSError
 	if !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
@@ -86,7 +87,7 @@ func TestLookupNetIPRejectsInvalidName(t *testing.T) {
 }
 
 func TestLookupNetIPRejectsDeniedDomain(t *testing.T) {
-	fw, resolver := newTestFirewall(Allow, Deny, nil)
+	fw, resolver := newTestFirewall(Allow, Deny)
 	addTestRules(t, fw.rules, []string{"deny example.com"})
 	_, err := fw.LookupNetIP(context.Background(), "ip4", "example.com.")
 	var dnsErr *net.DNSError
@@ -150,7 +151,8 @@ func lookupDenied(t *testing.T, fw *Firewall, domain string) bool {
 
 func TestLookupNetIPAllowAndDenyRules(t *testing.T) {
 	p := newFakePrompter()
-	fw, _ := newTestFirewall(Ask, Deny, p)
+	fw, _ := newTestFirewall(Ask, Deny)
+	fw.SetPrompter(p)
 	fw.rules.Add(Rule{domain: "allowed.com", action: Allow})
 	fw.rules.Add(Rule{domain: "denied.com", action: Deny})
 	if lookupDenied(t, fw, "allowed.com.") {
@@ -177,7 +179,8 @@ func TestLookupNetIPAsks(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := newFakePrompter()
-		fw, _ := newTestFirewall(Ask, Allow, p)
+		fw, _ := newTestFirewall(Ask, Allow)
+		fw.SetPrompter(p)
 		path := filepath.Join(t.TempDir(), "saved.rules")
 		fw.rules.savedRulesFile = path
 		go p.Answer(c.key)
@@ -204,7 +207,8 @@ func TestLookupNetIPAsks(t *testing.T) {
 
 func TestLookupNetIPUsesFallbackWithoutPrompter(t *testing.T) {
 	for _, fallback := range []Action{Allow, Deny} {
-		fw, _ := newTestFirewall(Ask, fallback, nil)
+		fw, _ := newTestFirewall(Ask, fallback)
+		fw.DisablePrompts()
 		if got := lookupDenied(t, fw, "example.com."); got != (fallback == Deny) {
 			t.Errorf("fallback %v: denied = %v", fallback, got)
 		}
@@ -215,7 +219,8 @@ func TestLookupNetIPUsesFallbackOnPrompterError(t *testing.T) {
 	for _, fallback := range []Action{Allow, Deny} {
 		p := newFakePrompter()
 		p.err = errors.New("terminal too small")
-		fw, _ := newTestFirewall(Ask, fallback, p)
+		fw, _ := newTestFirewall(Ask, fallback)
+		fw.SetPrompter(p)
 		if got := lookupDenied(t, fw, "example.com."); got != (fallback == Deny) {
 			t.Errorf("fallback %v: denied = %v", fallback, got)
 		}
@@ -230,7 +235,8 @@ func TestLookupNetIPUsesFallbackOnPrompterError(t *testing.T) {
 func TestLookupNetIPAsksOnceForConcurrentQueries(t *testing.T) {
 	results := make([]bool, 5)
 	p := newFakePrompter()
-	fw, _ := newTestFirewall(Ask, Allow, p)
+	fw, _ := newTestFirewall(Ask, Allow)
+	fw.SetPrompter(p)
 	// Held, so all queries get Ask from the rules and wait for the lock
 	// before the first answer adds a rule.
 	fw.askMu.Lock()
@@ -255,7 +261,7 @@ func TestLookupNetIPAsksOnceForConcurrentQueries(t *testing.T) {
 }
 
 func TestLookupNetIPRecordsAddresses(t *testing.T) {
-	fw, _ := newTestFirewall(Allow, Deny, nil)
+	fw, _ := newTestFirewall(Allow, Deny)
 	addTestRules(t, fw.rules, []string{"deny denied.com"})
 	for _, domain := range []string{"a.com.", "b.com.", "a.com.", "denied.com."} {
 		lookupDenied(t, fw, domain)
@@ -271,7 +277,7 @@ func TestLookupNetIPRecordsAddresses(t *testing.T) {
 var testDst = destination{addr: netip.MustParseAddr("192.0.2.1"), port: 443, proto: "tcp"}
 
 func TestFilterConnectionUsesResolvedDomain(t *testing.T) {
-	fw, _ := newTestFirewall(Deny, Deny, nil)
+	fw, _ := newTestFirewall(Deny, Deny)
 	addTestRules(t, fw.rules, []string{"allow example.com"})
 	if got := fw.filterTestConnection(testDst); got != Deny {
 		t.Errorf("not resolved: got %v, want deny", got)
@@ -299,7 +305,8 @@ func TestFilterConnectionAsks(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := newFakePrompter()
-		fw, _ := newTestFirewall(Deny, Deny, p)
+		fw, _ := newTestFirewall(Deny, Deny)
+		fw.SetPrompter(p)
 		path := filepath.Join(t.TempDir(), "saved.rules")
 		fw.rules.savedRulesFile = path
 		// The address rule makes the user decide about an address of an
@@ -338,7 +345,8 @@ func TestFilterConnectionAsks(t *testing.T) {
 func TestFilterConnectionAsksOnceForConcurrentAttempts(t *testing.T) {
 	results := make([]Action, 5)
 	p := newFakePrompter()
-	fw, _ := newTestFirewall(Ask, Allow, p)
+	fw, _ := newTestFirewall(Ask, Allow)
+	fw.SetPrompter(p)
 	// Held, so all attempts get Ask from the rules and wait for the lock
 	// before the first answer adds a rule.
 	fw.askMu.Lock()
@@ -359,6 +367,67 @@ func TestFilterConnectionAsksOnceForConcurrentAttempts(t *testing.T) {
 		if action != Deny {
 			t.Errorf("attempt %d: got %v, want deny", i, action)
 		}
+	}
+}
+
+// startFilterConnection runs filterConnection in a goroutine and
+// returns a channel that receives whether the connection was denied.
+func startFilterConnection(fw *Firewall) chan bool {
+	denied := make(chan bool, 1)
+	go func() {
+		action := fw.filterTestConnection(testDst)
+		denied <- action == Deny
+	}()
+	return denied
+}
+
+// assertWaiting fails the test if result is ready within a short time.
+func assertWaiting(t *testing.T, result chan bool) {
+	t.Helper()
+	select {
+	case <-result:
+		t.Fatal("returned before prompts were configured")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestFilterConnectionWaitsForSetPrompter(t *testing.T) {
+	fw, _ := newTestFirewall(Ask, Deny)
+	denied := startFilterConnection(fw)
+	assertWaiting(t, denied)
+	p := newFakePrompter()
+	fw.SetPrompter(p)
+	p.Answer('a')
+	if <-denied {
+		t.Error("denied, want allowed")
+	}
+	if p.asked != 1 {
+		t.Errorf("asked %d times, want 1", p.asked)
+	}
+}
+
+func TestFilterConnectionWaitsForDisablePrompts(t *testing.T) {
+	fw, _ := newTestFirewall(Ask, Allow)
+	denied := startFilterConnection(fw)
+	assertWaiting(t, denied)
+	fw.DisablePrompts()
+	if <-denied {
+		t.Error("denied, want allowed (the fallback)")
+	}
+}
+
+func TestLookupNetIPWaitsForSetPrompter(t *testing.T) {
+	fw, _ := newTestFirewall(Ask, Allow)
+	denied := make(chan bool, 1)
+	go func() {
+		denied <- lookupDenied(t, fw, "example.com.")
+	}()
+	assertWaiting(t, denied)
+	p := newFakePrompter()
+	fw.SetPrompter(p)
+	p.Answer('d')
+	if !<-denied {
+		t.Error("allowed, want denied")
 	}
 }
 
@@ -403,11 +472,12 @@ func TestLookupNetIPLogged(t *testing.T) {
 			[]string{"action=deny", `reason="ask fallback: terminal size unknown"`}},
 	}
 	for _, c := range cases {
-		var p prompter
+		fw, _ := newTestFirewall(Ask, c.fallback)
 		if c.p != nil {
-			p = c.p
+			fw.SetPrompter(c.p)
+		} else {
+			fw.DisablePrompts()
 		}
-		fw, _ := newTestFirewall(Ask, c.fallback, p)
 		addTestRules(t, fw.rules, []string{"deny denied.com"})
 		out := captureLog(fw)
 		lookupDenied(t, fw, c.domain)
@@ -421,7 +491,8 @@ func TestLookupNetIPLogged(t *testing.T) {
 
 func TestPromptAnswerLogged(t *testing.T) {
 	p := newFakePrompter()
-	fw, _ := newTestFirewall(Ask, Deny, p)
+	fw, _ := newTestFirewall(Ask, Deny)
+	fw.SetPrompter(p)
 	out := captureLog(fw)
 	go p.Answer('A')
 	lookupDenied(t, fw, "example.com.")
@@ -434,7 +505,7 @@ func TestPromptAnswerLogged(t *testing.T) {
 }
 
 func TestFilterConnectionRecordsDestination(t *testing.T) {
-	fw, _ := newTestFirewall(Allow, Deny, nil)
+	fw, _ := newTestFirewall(Allow, Deny)
 	fw.resolvedAddrs.add("a.com", []netip.Addr{testDst.addr})
 	fw.resolvedAddrs.add("b.com", []netip.Addr{testDst.addr})
 	actionLog := fw.log.newActionLogger()
@@ -468,7 +539,7 @@ func TestFilterPayload(t *testing.T) {
 			[]string{"msg=connect destination=198.51.100.1:443/tcp action=deny"}},
 	}
 	for _, c := range cases {
-		fw, _ := newTestFirewall(Allow, Deny, nil)
+		fw, _ := newTestFirewall(Allow, Deny)
 		addTestRules(t, fw.rules, []string{"deny 198.51.100.1"})
 		out := captureLog(fw)
 		if got := fw.filterPayload(c.payload); got != c.want {

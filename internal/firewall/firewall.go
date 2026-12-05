@@ -58,8 +58,11 @@ type Firewall struct {
 	// time and questions for the same target (for example DNS retries)
 	// do not result in multiple prompts. Guards prompter.
 	askMu sync.Mutex
-	// Nil until set with SetPrompter.
+	// Nil until SetPrompter is called, stays nil if prompts are
+	// disabled.
 	prompter prompter
+	// Closed when SetPrompter or DisablePrompts is called.
+	promptsConfigured chan struct{}
 }
 
 type resolvedAddrs struct {
@@ -128,13 +131,14 @@ func New(pid int, cfg *config.Firewall, rules *RuleSet, resolver dns.Resolver, l
 	}
 
 	fw := Firewall{
-		rules:         rules,
-		resolver:      resolver,
-		log:           newFirewallLogger(log),
-		nft:           nft,
-		resolvedAddrs: newResolvedAddrs(),
-		stop:          stop,
-		askFallback:   askFallback,
+		rules:             rules,
+		resolver:          resolver,
+		log:               newFirewallLogger(log),
+		nft:               nft,
+		resolvedAddrs:     newResolvedAddrs(),
+		stop:              stop,
+		askFallback:       askFallback,
+		promptsConfigured: make(chan struct{}),
 	}
 	if err := fw.serveQueue(ctx, queue); err != nil {
 		return nil, err
@@ -143,12 +147,23 @@ func New(pid int, cfg *config.Firewall, rules *RuleSet, resolver dns.Resolver, l
 	return &fw, nil
 }
 
-// SetPrompter sets the prompter to ask the user about the Ask rules. Safe
-// to call concurrently, meant to be called once.
+// SetPrompter sets the prompter to ask the user about the Ask rules.
+// Either SetPrompter or DisablePrompts must be called once, prompts
+// wait until then. Safe to call concurrently.
 func (f *Firewall) SetPrompter(p prompter) {
 	f.askMu.Lock()
 	defer f.askMu.Unlock()
 	f.prompter = p
+	close(f.promptsConfigured)
+}
+
+// DisablePrompts makes the Ask rules use ask_fallback, for when there
+// is no terminal to ask on. Either SetPrompter or DisablePrompts must
+// be called once, prompts wait until then. Safe to call concurrently.
+func (f *Firewall) DisablePrompts() {
+	f.askMu.Lock()
+	defer f.askMu.Unlock()
+	close(f.promptsConfigured)
 }
 
 // Stop closes Firewall sockets. After stopping the Firewall existing
@@ -186,6 +201,12 @@ func (f *Firewall) LookupNetIP(ctx context.Context, network, domainRooted string
 	return addrs, err
 }
 
+// waitPromptsConfigured blocks until SetPrompter or DisablePrompts is
+// called.
+func (f *Firewall) waitPromptsConfigured() {
+	<-f.promptsConfigured
+}
+
 // filterDomain returns the action for a DNS query, Allow or Deny. If
 // the rules require Ask, prompts the user and handles the user
 // answer.
@@ -194,6 +215,7 @@ func (f *Firewall) filterDomain(domain string, actionLog *actionLogger) Action {
 	if action != Ask {
 		return action
 	}
+	f.waitPromptsConfigured()
 	f.askMu.Lock()
 	defer f.askMu.Unlock()
 	// The same question could have already been answered while waiting
@@ -298,6 +320,7 @@ func (f *Firewall) filterConnection(dst destination, actionLog *actionLogger) Ac
 	}
 	action := f.rules.connectionAction(dst)
 	if action == Ask {
+		f.waitPromptsConfigured()
 		f.askMu.Lock()
 		defer f.askMu.Unlock()
 		// The same question could have already been answered while
