@@ -12,61 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import functools
 import os
-import select
 import unittest
 
 from base import TestBase
 from pathlib import Path
-
-
-class Pty:
-    """A pseudoterminal allocated for a test.
-
-    parent is the manager fd (read/write it to drive the terminal).
-    child is the subsidiary fd (pass it as a subprocess's stdin,
-    stdout and/or stderr).
-    """
-
-    def __init__(self):
-        self.parent, self.child = os.openpty()
-
-    def read(self):
-        """Returns the output currently available on the parent side as
-        a string without blocking.
-        """
-        chunks = []
-        while select.select([self.parent], [], [], 0)[0]:
-            try:
-                chunk = os.read(self.parent, 4096)
-            except OSError:
-                # the child side is closed
-                break
-            if not chunk:
-                break
-            chunks.append(chunk)
-        return b''.join(chunks).decode(errors='replace')
-
-    def close(self):
-        for fd in (self.parent, self.child):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-
-
-def allocate_pty(test_func):
-    """Test decorator that allocates a Pty and passes it as a single
-    argument to the test, closing it when the test finishes."""
-    @functools.wraps(test_func)
-    def wrapper(self, *args, **kwargs):
-        pty = Pty()
-        try:
-            return test_func(self, pty, *args, **kwargs)
-        finally:
-            pty.close()
-    return wrapper
+from terminal import allocate_pty
 
 
 class TestPty(TestBase):

@@ -47,6 +47,8 @@ class LogEntry:
     domains: str | None = None
     # Set for DNS queries.
     domain: str | None = None
+    # Set when the user answered a prompt: the key pressed.
+    prompt: str | None = None
 
     @classmethod
     def parse(cls, line):
@@ -62,6 +64,7 @@ class LogEntry:
                 destination=fields.get('destination'),
                 domains=fields.get('domains'),
                 domain=fields.get('domain'),
+                prompt=fields.get('prompt'),
             )
         except (KeyError, ValueError) as ex:
             raise ValueError(f'Invalid log line: {line}') from ex
@@ -100,15 +103,16 @@ class FirewallTestBase(TestBase):
     def log_path(self):
         return self.env_dir() / 'log' / 'firewall.log'
 
-    def run_echo(self, fw_config, proto, domain, port):
+    def run_echo(self, fw_config, proto, domain, port, stdin=None):
         config = Config(firewall=fw_config)
+        kwargs = {'stdin': stdin} if stdin is not None else {}
         with EchoServer(TEST_IP, port, proto) as echo:
             flags = '-u -W 1' if proto == 'udp' else '-N'
             addr = domain or TEST_IP
             result = self.drop_run(
                 f'bash -c "echo -n hello | '
-                f'nc {flags} -w 1 -v {addr} {echo.port}"',
-                config=config)
+                f'nc {flags} -w 10 -v {addr} {echo.port}"',
+                config=config, **kwargs)
         return result, echo
 
     def assert_log_missing(self):
@@ -145,8 +149,9 @@ class FirewallTestBase(TestBase):
 
     def assert_echo_allowed(self, fw_config=None,
                             proto='tcp', domain=None, port=0,
-                            expect_logs=True):
-        result, server = self.run_echo(fw_config, proto, domain, port)
+                            expect_logs=True, stdin=None):
+        result, server = self.run_echo(fw_config, proto, domain, port,
+                                       stdin)
         self.assertEqual(0, result.returncode)
         self.assertEqual('hello', result.stdout)
         if proto == 'tcp':
@@ -161,9 +166,9 @@ class FirewallTestBase(TestBase):
             self.assert_log_missing()
 
     def assert_echo_denied(self, fw_config=None, proto='tcp', port=0,
-                           expect_logs=True):
+                           expect_logs=True, stdin=None):
         result, server = self.run_echo(fw_config, proto, domain=None,
-                                       port=port)
+                                       port=port, stdin=stdin)
         if proto == 'tcp':
             self.assertEqual(1, result.returncode)
             self.assertIn('Connection refused', result.stderr)

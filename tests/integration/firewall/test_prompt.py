@@ -1,0 +1,115 @@
+# Copyright 2026 Jan Wrobel <jan@mixedbit.org>
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import os
+import re
+import threading
+
+from terminal import allocate_pty
+from firewall.base import FirewallConfig, FirewallTestBase, TEST_IP
+
+
+# Drop asks the terminal for the cursor position before showing a
+# prompt.
+CURSOR_POSITION_QUERY = '\x1b[6n'
+# Cursor on the first row, so the prompt fits below without scrolling.
+CURSOR_POSITION_REPORT = b'\x1b[1;1R'
+
+
+class PromptAnswerer:
+    """Answers the firewall prompt shown on pty by pressing key.
+
+    Runs in a thread, so the test can run Drop in the foreground.
+    """
+
+    def __init__(self, pty, key):
+        self.pty = pty
+        self.key = key
+        self.output = ''
+        self.answered = False
+        self._cursor_queries_answered = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+
+    def _run(self):
+        while not self._stop.is_set():
+            self.output += self.pty.read(timeout=0.05)
+            # Searched in the whole output, so a query split between
+            # reads is also answered.
+            while (self.output.count(CURSOR_POSITION_QUERY) >
+                   self._cursor_queries_answered):
+                # Not answering this query is supported, but adds
+                # 500ms response wait time before the prompt is shown.
+                os.write(self.pty.parent, CURSOR_POSITION_REPORT)
+                self._cursor_queries_answered += 1
+            # The choices are printed only once Drop accepts keys.
+            if '[a]llow' in self.output:
+                os.write(self.pty.parent, self.key)
+                self.answered = True
+                return
+
+
+class TestPrompt(FirewallTestBase):
+
+    def test_ask_fallback_deny(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='deny')
+        self.assert_echo_denied(fw_config)
+        self.assertIsNone(self.log_entry().prompt)
+        self.assert_echo_denied(fw_config, proto='udp')
+        self.assertIsNone(self.log_entry().prompt)
+
+    def test_ask_fallback_allow(self):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='allow')
+        self.assert_echo_allowed(fw_config)
+        self.assertIsNone(self.log_entry().prompt)
+        self.assert_echo_allowed(fw_config, proto='udp')
+        self.assertIsNone(self.log_entry().prompt)
+
+    @allocate_pty
+    def test_prompt_allow(self, pty):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='deny')
+        with PromptAnswerer(pty, b'a') as answerer:
+            self.assert_echo_allowed(fw_config, stdin=pty.child)
+        self.assertTrue(answerer.answered)
+        self.assertRegex(answerer.output,
+                         rf'Allow connections to {re.escape(TEST_IP)} '
+                         r'port \d+/tcp\?')
+        self.assertEqual('a', self.log_entry().prompt)
+
+    @allocate_pty
+    def test_prompt_deny(self, pty):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='allow')
+        with PromptAnswerer(pty, b'd') as answerer:
+            self.assert_echo_denied(fw_config, stdin=pty.child, proto="udp")
+        self.assertTrue(answerer.answered)
+        self.assertRegex(answerer.output,
+                         rf'Allow connections to {re.escape(TEST_IP)} '
+                         r'port \d+/udp\?')
+        self.assertEqual('d', self.log_entry().prompt)
+
+
+class TestPromptGvisor(TestPrompt):
+    runtime = 'gvisor'
