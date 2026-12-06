@@ -17,7 +17,8 @@ import re
 import threading
 
 from terminal import allocate_pty
-from firewall.base import FirewallConfig, FirewallTestBase, TEST_IP
+from firewall.base import (FirewallConfig, FirewallTestBase, TEST_DOMAIN,
+                           TEST_IP)
 
 
 # Drop asks the terminal for the cursor position before showing a
@@ -108,6 +109,26 @@ class TestPrompt(FirewallTestBase):
         self.assertRegex(answerer.output,
                          rf'Allow connections to {re.escape(TEST_IP)} '
                          r'port \d+/udp\?')
+        self.assertEqual('d', self.log_entry().prompt)
+
+    @allocate_pty
+    def test_prompt_allow_lookup(self, pty):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='deny')
+        with PromptAnswerer(pty, b'a') as answerer:
+            self.assert_lookup_allowed(fw_config, stdin=pty.child)
+        self.assertTrue(answerer.answered)
+        self.assertIn(f'Allow connections to {TEST_DOMAIN}?', answerer.output)
+        self.assertEqual('a', self.log_entry().prompt)
+
+    @allocate_pty
+    def test_prompt_deny_lookup(self, pty):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='allow')
+        with PromptAnswerer(pty, b'd') as answerer:
+            self.assert_lookup_denied(fw_config, stdin=pty.child)
+        self.assertTrue(answerer.answered)
+        self.assertIn(f'Allow connections to {TEST_DOMAIN}?', answerer.output)
         self.assertEqual('d', self.log_entry().prompt)
 
 

@@ -12,45 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-
-from firewall.base import (Config, FirewallConfig, FirewallTestBase,
-                           TEST_IP)
-from firewall.dns_server import DnsServer
-
-TEST_DOMAIN = 'example.test'
+from firewall.base import FirewallConfig, FirewallTestBase, TEST_DOMAIN
 
 
 class TestDns(FirewallTestBase):
-    def setUp(self):
-        super().setUp()
-        self.dns = self.enterContext(DnsServer({TEST_DOMAIN: [TEST_IP]}))
-        # FirewallTestBase removes the variable after the test.
-        os.environ['DROP_TEST_FIREWALL_UPSTREAM_DNS'] = self.dns.address
-
-    def run_lookup(self, fw_config, domain):
-        config = Config(firewall=fw_config)
-        queries_before = self.dns.queries
-        result = self.drop_run(f'getent ahostsv4 {domain}', config=config)
-        return result, self.dns.queries - queries_before
-
-    def assert_lookup_allowed(self, fw_config, domain=TEST_DOMAIN):
-        result, queries = self.run_lookup(fw_config, domain)
-        self.assertEqual(0, result.returncode, result.stderr)
-        # getent prints an address per socket type, address first.
-        returned = {line.split()[0] for line in result.stdout.splitlines()}
-        self.assertEqual(set(self.dns.domain_to_ips[domain]), returned)
-        self.assertEqual(1, queries)
-        self.assert_dns_log('allow', domain)
-
-    def assert_lookup_denied(self, fw_config, domain=TEST_DOMAIN):
-        result, queries = self.run_lookup(fw_config, domain)
-        # getent exit code for a key not found.
-        self.assertEqual(2, result.returncode)
-        self.assertEqual('', result.stdout)
-        self.assertEqual(0, queries)
-        self.assert_dns_log('deny', domain)
-
     def test_default_action_deny(self):
         self.drop_init()
         self.assert_lookup_denied(FirewallConfig(default_action='deny'))

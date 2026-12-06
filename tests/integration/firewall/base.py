@@ -24,6 +24,7 @@ from pathlib import Path
 # this module.
 from base import Config, FirewallConfig, TestBase, read  # noqa: F401
 from echo_server import EchoServer
+from firewall.dns_server import DnsServer
 
 
 SETUP_TEST_IFACE = (Path(__file__).resolve().parent.parent
@@ -31,6 +32,8 @@ SETUP_TEST_IFACE = (Path(__file__).resolve().parent.parent
 
 # Keep in sync with setup_test_iface.sh
 TEST_IP = '198.51.100.1'
+# Resolved to TEST_IP by the test DNS server.
+TEST_DOMAIN = 'example.test'
 
 
 @dataclass(frozen=True)
@@ -94,9 +97,10 @@ class FirewallTestBase(TestBase):
 
     def setUp(self):
         super().setUp()
-        # Nothing listens there, so DNS lookups fail fast and never
-        # reach the real network.
-        os.environ['DROP_TEST_FIREWALL_UPSTREAM_DNS'] = '127.0.0.1:1'
+        # Answers NXDOMAIN for other domains, so lookups never reach the
+        # real network.
+        self.dns = self.enterContext(DnsServer({TEST_DOMAIN: [TEST_IP]}))
+        os.environ['DROP_TEST_FIREWALL_UPSTREAM_DNS'] = self.dns.address
         self.addCleanup(os.environ.pop, 'DROP_TEST_FIREWALL_UPSTREAM_DNS',
                         None)
 
@@ -114,6 +118,14 @@ class FirewallTestBase(TestBase):
                 f'nc {flags} -w 10 -v {addr} {echo.port}"',
                 config=config, **kwargs)
         return result, echo
+
+    def run_lookup(self, fw_config, domain, stdin=None):
+        config = Config(firewall=fw_config)
+        kwargs = {'stdin': stdin} if stdin is not None else {}
+        queries_before = self.dns.queries
+        result = self.drop_run(f'getent ahostsv4 {domain}', config=config,
+                               **kwargs)
+        return result, self.dns.queries - queries_before
 
     def assert_log_missing(self):
         log_path = self.log_path()
@@ -181,3 +193,22 @@ class FirewallTestBase(TestBase):
             self.assert_connection_log('deny', proto, server.port)
         else:
             self.assert_log_missing()
+
+    def assert_lookup_allowed(self, fw_config, domain=TEST_DOMAIN,
+                              stdin=None):
+        result, queries = self.run_lookup(fw_config, domain, stdin)
+        self.assertEqual(0, result.returncode, result.stderr)
+        # getent prints an address per socket type, address first.
+        returned = {line.split()[0] for line in result.stdout.splitlines()}
+        self.assertEqual(set(self.dns.domain_to_ips[domain]), returned)
+        self.assertEqual(1, queries)
+        self.assert_dns_log('allow', domain)
+
+    def assert_lookup_denied(self, fw_config, domain=TEST_DOMAIN,
+                             stdin=None):
+        result, queries = self.run_lookup(fw_config, domain, stdin)
+        # getent exit code for a key not found.
+        self.assertEqual(2, result.returncode)
+        self.assertEqual('', result.stdout)
+        self.assertEqual(0, queries)
+        self.assert_dns_log('deny', domain)
