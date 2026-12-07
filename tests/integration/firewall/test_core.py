@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from firewall.base import FirewallConfig, FirewallTestBase
+from firewall.base import Config, FirewallConfig, FirewallTestBase
 
 
 class TestFirewallCore(FirewallTestBase):
+    nft_error = 'Operation not permitted'
+
     def test_allowed_with_no_firewall(self):
         self.drop_init()
         # Unlike with TestNet.test_forwarding_from_host, TEST_IP is an
@@ -34,6 +36,20 @@ class TestFirewallCore(FirewallTestBase):
         fw_config = FirewallConfig(log=False, default_action='deny')
         self.assert_echo_denied(fw_config, expect_logs=False)
 
+    def test_nft_denied(self):
+        # Removing the firewall rules from the sandbox must fail, also
+        # as root.
+        self.drop_init()
+        config = Config(firewall=FirewallConfig(default_action='deny'))
+        for flag in ['', '-r ']:
+            with self.subTest(flag=flag):
+                result = self.drop_run(f'{flag}nft flush ruleset',
+                                       config=config)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(self.nft_error, result.stderr)
+
 
 class TestFirewallCoreGvisor(TestFirewallCore):
     runtime = 'gvisor'
+    # gVisor doesn't support netfilter netlink sockets.
+    nft_error = 'Unable to initialize Netlink socket: Protocol not supported'
