@@ -18,7 +18,7 @@ import threading
 
 from terminal import allocate_pty
 from firewall.base import (FirewallConfig, FirewallTestBase, TEST_DOMAIN,
-                           TEST_IP)
+                           TEST_IP, read)
 
 
 # Drop asks the terminal for the cursor position before showing a
@@ -26,6 +26,12 @@ from firewall.base import (FirewallConfig, FirewallTestBase, TEST_DOMAIN,
 CURSOR_POSITION_QUERY = '\x1b[6n'
 # Cursor on the first row, so the prompt fits below without scrolling.
 CURSOR_POSITION_REPORT = b'\x1b[1;1R'
+
+
+def extract_port(destination):
+    """Returns the port from a log destination, 'ip:port/proto'."""
+    port = destination.rpartition(':')[2].partition('/')[0]
+    return int(port)
 
 
 class PromptAnswerer:
@@ -104,7 +110,7 @@ class TestPrompt(FirewallTestBase):
         self.drop_init()
         fw_config = FirewallConfig(default_action='ask', ask_fallback='allow')
         with PromptAnswerer(pty, b'd') as answerer:
-            self.assert_echo_denied(fw_config, stdin=pty.child, proto="udp")
+            self.assert_echo_denied(fw_config, stdin=pty.child, proto='udp')
         self.assertTrue(answerer.answered)
         self.assertRegex(answerer.output,
                          rf'Allow connections to {re.escape(TEST_IP)} '
@@ -130,6 +136,66 @@ class TestPrompt(FirewallTestBase):
         self.assertTrue(answerer.answered)
         self.assertIn(f'Allow connections to {TEST_DOMAIN}?', answerer.output)
         self.assertEqual('d', self.log_entry().prompt)
+
+    @allocate_pty
+    def test_prompt_always_allow_ip(self, pty):
+        self.drop_init()
+        saved_rules_file = 'test.rules'
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='deny',
+                                   saved_rules_file=saved_rules_file)
+        with PromptAnswerer(pty, b'A') as answerer:
+            self.assert_echo_allowed(fw_config, stdin=pty.child)
+        self.assertTrue(answerer.answered)
+        entry = self.log_entry()
+        self.assertEqual('A', entry.prompt)
+        port = extract_port(entry.destination)
+        self.assertIn(f'Allow connections to {TEST_IP} port {port}/tcp?',
+                      answerer.output)
+        saved_rules = read(self.config_dir() / saved_rules_file)
+        self.assertEqual(f'allow {TEST_IP}:{port}/tcp\n', saved_rules)
+        # Ensure the saved rule is loaded.
+        fw_config = FirewallConfig(default_action='deny',
+                                   saved_rules_file=saved_rules_file)
+        self.assert_echo_allowed(fw_config, port=port)
+
+    @allocate_pty
+    def test_prompt_always_deny_ip(self, pty):
+        self.drop_init()
+        saved_rules_file = 'test.rules'
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='allow',
+                                   saved_rules_file=saved_rules_file)
+        with PromptAnswerer(pty, b'D') as answerer:
+            self.assert_echo_denied(fw_config, stdin=pty.child, proto='udp')
+        self.assertTrue(answerer.answered)
+        entry = self.log_entry()
+        self.assertEqual('D', entry.prompt)
+        port = extract_port(entry.destination)
+        self.assertIn(f'Allow connections to {TEST_IP} port {port}/udp?',
+                      answerer.output)
+        saved_rules = read(self.config_dir() / saved_rules_file)
+        self.assertEqual(f'deny {TEST_IP}:{port}/udp\n', saved_rules)
+        # Ensure the saved rule is loaded.
+        fw_config = FirewallConfig(default_action='allow',
+                                   saved_rules_file=saved_rules_file)
+        self.assert_echo_denied(fw_config, proto='udp', port=port)
+
+    @allocate_pty
+    def test_prompt_always_allow_domain(self, pty):
+        self.drop_init()
+        saved_rules_file = 'test.rules'
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='deny',
+                                   saved_rules_file=saved_rules_file)
+        with PromptAnswerer(pty, b'A') as answerer:
+            self.assert_lookup_allowed(fw_config, stdin=pty.child)
+        self.assertTrue(answerer.answered)
+        self.assertIn(f'Allow connections to {TEST_DOMAIN}?', answerer.output)
+        self.assertEqual('A', self.log_entry().prompt)
+        saved_rules = read(self.config_dir() / saved_rules_file)
+        self.assertEqual(f'allow {TEST_DOMAIN}\n', saved_rules)
+        # Ensure the saved rule is loaded.
+        fw_config = FirewallConfig(default_action='deny',
+                                   saved_rules_file=saved_rules_file)
+        self.assert_lookup_allowed(fw_config)
 
 
 class TestPromptGvisor(TestPrompt):

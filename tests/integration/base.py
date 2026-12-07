@@ -142,15 +142,16 @@ class TestBase(unittest.TestCase):
             drop_home = self.drop_home
         return Path(drop_home) / 'envs' / env_id
 
-    def base_config_path(self, drop_home=None):
+    def config_dir(self, drop_home=None):
         if not drop_home:
             drop_home = self.drop_home
-        return Path(drop_home) / 'config' / 'base.toml'
+        return Path(drop_home) / 'config'
+
+    def base_config_path(self, drop_home=None):
+        return self.config_dir(drop_home) / 'base.toml'
 
     def env_config_path(self, env_id=ENV_ID, drop_home=None):
-        if not drop_home:
-            drop_home = self.drop_home
-        return Path(drop_home) / 'config' / f'{env_id}.toml'
+        return self.config_dir(drop_home) / f'{env_id}.toml'
 
     def run_background(self, command, **subprocess_kwargs):
         """Execute a background command.
@@ -220,7 +221,7 @@ class TestBase(unittest.TestCase):
         added_args = []
         if config is None:
             config = Config()
-        config_file = os.path.join(self.drop_home, 'config', 'base.toml')
+        config_file = self.base_config_path()
         write_config(config, config_file)
         if env_id is not None:
             added_args += ['-e', env_id]

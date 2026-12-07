@@ -20,8 +20,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-# FirewallConfig is re-exported, so firewall tests import only from
-# this module.
 from base import Config, FirewallConfig, TestBase, read  # noqa: F401
 from echo_server import EchoServer
 from firewall.dns_server import DnsServer
