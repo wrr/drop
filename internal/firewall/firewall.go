@@ -313,8 +313,10 @@ func (f *Firewall) filterConnection(dst destination, actionLog *actionLogger) Ac
 	actionLog.destination(dst)
 	domains := f.resolvedAddrs.domains(dst.addr)
 	if len(domains) > 0 {
-		// Set the last domain that resolved to this address. All
-		// the resolved domains are allowed.
+		// Set the last domain that resolved to this address. All the
+		// resolved domains are allowed (even if a domain was allowed by
+		// ask_fallback, in all practical scenarios, the fallback applies
+		// to the whole session, so it will allow the domain again).
 		dst.domain = domains[len(domains)-1]
 		actionLog.domains(domains)
 	}
