@@ -209,6 +209,10 @@ func EnvConfigPath(homeDir, envId string) string {
 	return filepath.Join(parent, envId+".toml")
 }
 
+func EnvSavedRuleFilePath(homeDir, envId string) string {
+	return filepath.Join(ConfigDir(homeDir), envId+".env.rules")
+}
+
 // DropHome returns the base directory for Drop data (environment
 // dirs, internal files, such as mount points). If DROP_HOME is set,
 // it is used directly, otherwise XDG specification is followed:
@@ -695,6 +699,13 @@ func RmEnv(homeDir, dropHome string, envId string) error {
 	if osutil.CanStat(envConfigPath) {
 		if err := os.Remove(envConfigPath); err != nil {
 			return fmt.Errorf("remove environment config %v: %v", envConfigPath, err)
+		}
+	}
+
+	savedRulePath := EnvSavedRuleFilePath(homeDir, envId)
+	if osutil.CanStat(savedRulePath) {
+		if err := os.Remove(savedRulePath); err != nil {
+			return fmt.Errorf("remove environment saved rule file %v: %v", savedRulePath, err)
 		}
 	}
 

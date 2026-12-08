@@ -16,6 +16,7 @@ import os
 import re
 import threading
 
+from base import ENV_ID
 from terminal import allocate_pty
 from firewall.base import (FirewallConfig, FirewallTestBase, TEST_DOMAIN,
                            TEST_IP, read)
@@ -196,6 +197,22 @@ class TestPrompt(FirewallTestBase):
         fw_config = FirewallConfig(default_action='deny',
                                    saved_rule_file=saved_rule_file)
         self.assert_lookup_allowed(fw_config)
+
+    @allocate_pty
+    def test_prompt_always_deny_domain_auto_file(self, pty):
+        self.drop_init()
+        fw_config = FirewallConfig(default_action='ask', ask_fallback='allow',
+                                   saved_rule_file='auto')
+        with PromptAnswerer(pty, b'D') as answerer:
+            self.assert_lookup_denied(fw_config, stdin=pty.child)
+        self.assertTrue(answerer.answered)
+        self.assertEqual('D', self.log_entry().prompt)
+        saved_rules = read(self.config_dir() / f'{ENV_ID}.env.rules')
+        self.assertEqual(f'deny {TEST_DOMAIN}\n', saved_rules)
+        # Ensure the saved rule is loaded.
+        fw_config = FirewallConfig(default_action='allow',
+                                   saved_rule_file='auto')
+        self.assert_lookup_denied(fw_config)
 
 
 class TestPromptGvisor(TestPrompt):

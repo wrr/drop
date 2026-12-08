@@ -376,8 +376,19 @@ class TestCore(base.TestBase):
         listed_envs = result.stdout.strip().split('\n')
         self.assertCountEqual(env_ids, listed_envs)
 
+        config_dir = self.config_dir(drop_home)
+        env1_config = config_dir / 'env1.toml'
+        self.assertTrue(env1_config.exists())
+        # Written by the firewall for saved_rule_file = "auto".
+        env1_rules = config_dir / 'env1.env.rules'
+        env2_rules = config_dir / 'env2.env.rules'
+        base.write('allow example.com\n', env1_rules)
+        base.write('allow example.com\n', env2_rules)
         result = self.drop('rm env1', drop_home=drop_home)
         self.assertSuccess(result)
+        self.assertFalse(env1_config.exists())
+        self.assertFalse(env1_rules.exists())
+        self.assertTrue(env2_rules.exists())
 
         result = self.drop('ls', drop_home=drop_home)
         self.assertSuccess(result)

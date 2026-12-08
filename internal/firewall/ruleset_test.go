@@ -59,7 +59,7 @@ func TestNewRuleSet(t *testing.T) {
 	}
 	for _, c := range cases {
 		cfg := &config.Firewall{DefaultAction: c.defaultAction, Rules: c.rules}
-		rs, err := NewRuleSet(cfg)
+		rs, err := NewRuleSet(cfg, "")
 		if err != nil {
 			t.Fatalf("NewRuleSet(%+v): %v", cfg, err)
 		}
@@ -73,7 +73,11 @@ func TestNewRuleSet(t *testing.T) {
 }
 
 func TestNewRuleSetAddressRule(t *testing.T) {
-	rs, err := NewRuleSet(&config.Firewall{DefaultAction: "allow", Rules: []string{"deny 1.2.3.4"}})
+	cfg := &config.Firewall{
+		DefaultAction: "allow",
+		Rules:         []string{"deny 1.2.3.4"},
+	}
+	rs, err := NewRuleSet(cfg, "")
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}
@@ -93,7 +97,7 @@ func TestNewRuleSetErrors(t *testing.T) {
 			`firewall rule "allow example.com:0": invalid port "0"`},
 	}
 	for _, c := range cases {
-		_, err := NewRuleSet(&c.cfg)
+		_, err := NewRuleSet(&c.cfg, "")
 		if err == nil {
 			t.Errorf("NewRuleSet(%+v): expected an error", c.cfg)
 		} else if !strings.Contains(err.Error(), c.wantErr) {
@@ -127,7 +131,7 @@ allow d.com`)
 		SavedRuleFile: saved,
 		Rules:         []string{"deny d.com", "deny e.com"},
 	}
-	rs, err := NewRuleSet(cfg)
+	rs, err := NewRuleSet(cfg, "")
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}
@@ -181,7 +185,7 @@ alow b.com
 
 func expectNewRuleSetErr(t *testing.T, cfg *config.Firewall, wantErr string) {
 	t.Helper()
-	_, err := NewRuleSet(cfg)
+	_, err := NewRuleSet(cfg, "")
 	if err == nil {
 		t.Errorf("NewRuleSet(%+v): expected an error", cfg)
 	} else if !strings.Contains(err.Error(), wantErr) {
@@ -192,7 +196,7 @@ func expectNewRuleSetErr(t *testing.T, cfg *config.Firewall, wantErr string) {
 func TestNewRuleSetMissingSavedRuleFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "saved.rules")
 	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: missing}
-	if _, err := NewRuleSet(cfg); err != nil {
+	if _, err := NewRuleSet(cfg, ""); err != nil {
 		t.Errorf("NewRuleSet: %v", err)
 	}
 }
@@ -200,7 +204,7 @@ func TestNewRuleSetMissingSavedRuleFile(t *testing.T) {
 func TestSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "saved.rules")
 	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: path}
-	rs, err := NewRuleSet(cfg)
+	rs, err := NewRuleSet(cfg, "")
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}
@@ -227,7 +231,7 @@ func TestSave(t *testing.T) {
 	}
 
 	// Saved rules are loaded on the next start.
-	rs, err = NewRuleSet(cfg)
+	rs, err = NewRuleSet(cfg, "")
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}
@@ -236,8 +240,31 @@ func TestSave(t *testing.T) {
 	}
 }
 
+func TestSaveAutoPath(t *testing.T) {
+	autoPath := writeRuleFile(t, "auto.rules", "allow a.com\n")
+	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: "auto"}
+	rs, err := NewRuleSet(cfg, autoPath)
+	if err != nil {
+		t.Fatalf("NewRuleSet: %v", err)
+	}
+	if got := rs.ResolverAction("a.com"); got != Allow {
+		t.Errorf("ResolverAction(a.com) = %v, want %v", got, Allow)
+	}
+	if err := rs.Save(Rule{action: Deny, domain: "b.com"}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	content, err := os.ReadFile(autoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "allow a.com\ndeny b.com\n"
+	if string(content) != want {
+		t.Errorf("auto rule file = %q, want %q", content, want)
+	}
+}
+
 func TestSaveWithoutSavedRuleFile(t *testing.T) {
-	rs, err := NewRuleSet(&config.Firewall{DefaultAction: "ask"})
+	rs, err := NewRuleSet(&config.Firewall{DefaultAction: "ask"}, "")
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}

@@ -32,6 +32,7 @@ import (
 	"github.com/wrr/drop/internal/dns"
 	"github.com/wrr/drop/internal/firewall"
 	"github.com/wrr/drop/internal/ipc"
+	"github.com/wrr/drop/internal/jailfs"
 	"github.com/wrr/drop/internal/log"
 	"github.com/wrr/drop/internal/pasta"
 	"github.com/wrr/drop/internal/pty"
@@ -56,7 +57,8 @@ func Main() error {
 	// Created early, so an invalid rule fails early.
 	var rules *firewall.RuleSet
 	if cfg.Net.IsFirewallEnabled() {
-		rules, err = firewall.NewRuleSet(cfg.Net.Firewall)
+		savedRuleAutoPath := jailfs.EnvSavedRuleFilePath(args.Paths.HostHome, args.EnvId)
+		rules, err = firewall.NewRuleSet(cfg.Net.Firewall, savedRuleAutoPath)
 		if err != nil {
 			return err
 		}

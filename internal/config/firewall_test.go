@@ -211,6 +211,19 @@ net.mode = "off"
 			defaultAction:     "ask",
 		},
 		{
+			name: "auto saved_rule_file",
+			files: map[string]string{
+				"/config/env.toml": `
+[net.firewall]
+saved_rule_file = "auto"
+`,
+			},
+			isFirewallEnabled: true,
+			defaultAction:     "ask",
+			askFallback:       "deny",
+			savedRuleFile:     "auto",
+		},
+		{
 			name: "saved_rule_file must be normalized",
 			files: map[string]string{
 				"/config/env.toml": `

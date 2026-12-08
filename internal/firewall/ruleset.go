@@ -41,8 +41,8 @@ type RuleSet struct {
 }
 
 // NewRuleSet creates a RuleSet as configured by the cfg.
-// For now, only inline rules are handled.
-func NewRuleSet(cfg *config.Firewall) (*RuleSet, error) {
+// If cfg.savedRuleFile is "auto", savedRuleAutoPath is used.
+func NewRuleSet(cfg *config.Firewall, savedRuleAutoPath string) (*RuleSet, error) {
 	defaultAction, err := parseAction(cfg.DefaultAction)
 	if err != nil {
 		return nil, err
@@ -59,8 +59,12 @@ func NewRuleSet(cfg *config.Firewall) (*RuleSet, error) {
 		}
 	}
 	if cfg.SavedRuleFile != "" {
-		rules.savedRuleFile = cfg.SavedRuleFile
-		err := addRulesFromFile(cfg.SavedRuleFile, rules)
+		if cfg.IsSavedRuleFileAuto() {
+			rules.savedRuleFile = savedRuleAutoPath
+		} else {
+			rules.savedRuleFile = cfg.SavedRuleFile
+		}
+		err := addRulesFromFile(rules.savedRuleFile, rules)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
@@ -68,8 +72,8 @@ func NewRuleSet(cfg *config.Firewall) (*RuleSet, error) {
 			// Do not create the rule file now, so environments that never
 			// add rules do not create empty rule files, but check if the
 			// file can be created.
-			if !osutil.CanCreate(cfg.SavedRuleFile) {
-				return nil, fmt.Errorf("saved rule file %s cannot be created", cfg.SavedRuleFile)
+			if !osutil.CanCreate(rules.savedRuleFile) {
+				return nil, fmt.Errorf("saved rule file %s cannot be created", rules.savedRuleFile)
 			}
 		}
 	}
