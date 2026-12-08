@@ -29,8 +29,8 @@ import (
 
 // RuleSet holds indexed firewall rules. Safe for concurrent use.
 type RuleSet struct {
-	defaultAction  Action
-	savedRulesFile string
+	defaultAction Action
+	savedRuleFile string
 
 	// mu guards all the fields below.
 	mu        sync.Mutex
@@ -58,18 +58,18 @@ func NewRuleSet(cfg *config.Firewall) (*RuleSet, error) {
 			return nil, err
 		}
 	}
-	if cfg.SavedRulesFile != "" {
-		rules.savedRulesFile = cfg.SavedRulesFile
-		err := addRulesFromFile(cfg.SavedRulesFile, rules)
+	if cfg.SavedRuleFile != "" {
+		rules.savedRuleFile = cfg.SavedRuleFile
+		err := addRulesFromFile(cfg.SavedRuleFile, rules)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				return nil, err
 			}
-			// Do not create the rules file now, so environments that never
-			// add rules do not create empty rules files, but check if the
+			// Do not create the rule file now, so environments that never
+			// add rules do not create empty rule files, but check if the
 			// file can be created.
-			if !osutil.CanCreate(cfg.SavedRulesFile) {
-				return nil, fmt.Errorf("saved rules file %s cannot be created", cfg.SavedRulesFile)
+			if !osutil.CanCreate(cfg.SavedRuleFile) {
+				return nil, fmt.Errorf("saved rule file %s cannot be created", cfg.SavedRuleFile)
 			}
 		}
 	}
@@ -132,14 +132,14 @@ func (rs *RuleSet) Add(r Rule) {
 	}
 }
 
-// Save appends the rule to the saved rules file. Does not add the rule
+// Save appends the rule to the saved rule file. Does not add the rule
 // to the set.
 func (rs *RuleSet) Save(r Rule) error {
 	s := r.String()
-	if rs.savedRulesFile == "" {
-		return fmt.Errorf("cannot save '%s': no saved_rules_file", s)
+	if rs.savedRuleFile == "" {
+		return fmt.Errorf("cannot save '%s': no saved_rule_file", s)
 	}
-	f, err := os.OpenFile(rs.savedRulesFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600)
+	f, err := os.OpenFile(rs.savedRuleFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600)
 	if err != nil {
 		return fmt.Errorf("cannot save '%s': %v", s, err)
 	}
@@ -150,7 +150,7 @@ func (rs *RuleSet) Save(r Rule) error {
 		err = closeErr
 	}
 	if err != nil {
-		return fmt.Errorf("cannot save '%s' to %s: %v", s, rs.savedRulesFile, err)
+		return fmt.Errorf("cannot save '%s' to %s: %v", s, rs.savedRuleFile, err)
 	}
 	return nil
 }

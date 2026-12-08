@@ -39,7 +39,7 @@ func TestFirewall(t *testing.T) {
 		defaultAction     string
 		askFallback       string
 		logDisabled       bool
-		savedRulesFile    string
+		savedRuleFile     string
 		ruleFiles         []string
 		rules             []string
 		error             string
@@ -71,7 +71,7 @@ default_action = "deny"
 ask_fallback = "allow"
 log = false
 rule_files = ["npm.rules", "sub-dir/crate.rules", "~/shared/pip.rules", "/etc/global.rules"]
-saved_rules_file = "decisions.rules"
+saved_rule_file = "decisions.rules"
 `,
 			},
 			isFirewallEnabled: true,
@@ -84,7 +84,7 @@ saved_rules_file = "decisions.rules"
 				"/home/alice/shared/pip.rules",
 				"/etc/global.rules",
 			},
-			savedRulesFile: "/config/decisions.rules",
+			savedRuleFile: "/config/decisions.rules",
 		},
 		{
 			name: "disabled without removing the config",
@@ -164,7 +164,7 @@ enabled = false
 default_action = "ask"
 ask_fallback = "deny"
 log = false
-saved_rules_file = "foo.rules"
+saved_rule_file = "foo.rules"
 rule_files = ["npm.rules"]
 rules = ["deny telemetry.example.com"]
 `,
@@ -176,7 +176,7 @@ rules = ["deny telemetry.example.com"]
 				"/config/sub-dir/npm.rules",
 				"/config/env.rules",
 			},
-			savedRulesFile: "/config/sub-dir/foo.rules",
+			savedRuleFile: "/config/sub-dir/foo.rules",
 			rules: []string{
 				"deny telemetry.example.com",
 				"allow api.example.com",
@@ -211,14 +211,14 @@ net.mode = "off"
 			defaultAction:     "ask",
 		},
 		{
-			name: "saved_rules_file must be normalized",
+			name: "saved_rule_file must be normalized",
 			files: map[string]string{
 				"/config/env.toml": `
 [net.firewall]
-saved_rules_file = "../decisions.rules"
+saved_rule_file = "../decisions.rules"
 `,
 			},
-			error: "saved_rules_file path '../decisions.rules' invalid: path is not normalized",
+			error: "saved_rule_file path '../decisions.rules' invalid: path is not normalized",
 		},
 		{
 			name: "rule file path must be normalized",
@@ -311,8 +311,8 @@ default = "ask"
 			if got := fw.IsLogEnabled(); got == test.logDisabled {
 				t.Errorf("expected IsLogEnabled() %v, got %v", !test.logDisabled, got)
 			}
-			if fw.SavedRulesFile != test.savedRulesFile {
-				t.Errorf("expected SavedRulesFile '%s', got '%s'", test.savedRulesFile, fw.SavedRulesFile)
+			if fw.SavedRuleFile != test.savedRuleFile {
+				t.Errorf("expected SavedRuleFile '%s', got '%s'", test.savedRuleFile, fw.SavedRuleFile)
 			}
 			expectSlicesEqual(t, "RuleFiles", fw.RuleFiles, test.ruleFiles)
 			expectSlicesEqual(t, "Rules", fw.Rules, test.rules)

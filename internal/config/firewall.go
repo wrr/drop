@@ -47,7 +47,7 @@ type Firewall struct {
 	// File where "always allow" and "always deny" decisions are
 	// saved. Used as a rule file automatically (no need to list it in
 	// rule_files).
-	SavedRulesFile string `toml:"saved_rules_file"`
+	SavedRuleFile string `toml:"saved_rule_file"`
 	// Inline rules.
 	Rules []string `toml:"rules"`
 }
@@ -85,8 +85,8 @@ func mergeFirewall(base, sub *Firewall) *Firewall {
 	if sub.AskFallback != "" {
 		merged.AskFallback = sub.AskFallback
 	}
-	if sub.SavedRulesFile != "" {
-		merged.SavedRulesFile = sub.SavedRulesFile
+	if sub.SavedRuleFile != "" {
+		merged.SavedRuleFile = sub.SavedRuleFile
 	}
 	merged.RuleFiles = slices.Concat(base.RuleFiles, sub.RuleFiles)
 	merged.Rules = slices.Concat(base.Rules, sub.Rules)
@@ -101,12 +101,12 @@ func firewallPathsToAbs(fw *Firewall, configDir, homeDir string) error {
 		}
 		fw.RuleFiles[i] = absPath
 	}
-	if fw.SavedRulesFile != "" {
-		absPath, err := includedFileAbsPath(fw.SavedRulesFile, configDir, homeDir)
+	if fw.SavedRuleFile != "" {
+		absPath, err := includedFileAbsPath(fw.SavedRuleFile, configDir, homeDir)
 		if err != nil {
-			return fmt.Errorf("saved_rules_file %v", err)
+			return fmt.Errorf("saved_rule_file %v", err)
 		}
-		fw.SavedRulesFile = absPath
+		fw.SavedRuleFile = absPath
 	}
 	return nil
 }

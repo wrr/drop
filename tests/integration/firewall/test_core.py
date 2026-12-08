@@ -52,7 +52,7 @@ class TestFirewallCore(FirewallTestBase):
 
     def write_rule_file(self, name, rules):
         """Writes rules, one per line, to the config dir. Returns the
-        name to put in rule_files or saved_rules_file."""
+        name to put in rule_files or saved_rule_file."""
         write(''.join(f'{r}\n' for r in rules), self.config_dir() / name)
         return name
 
@@ -86,7 +86,7 @@ class TestFirewallCore(FirewallTestBase):
                 f'allow {TEST_IP}:1204',  # overridden by saved
                 f'allow {TEST_IP}:1204/udp',  # used
             ],
-            saved_rules_file=saved)
+            saved_rule_file=saved)
         self.assert_echo_allowed(fw_config, port=1201)
         self.assert_echo_denied(fw_config, port=1202)
         self.assert_echo_allowed(fw_config, port=1203)

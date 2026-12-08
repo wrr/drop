@@ -122,10 +122,10 @@ allow d.com`)
 	second := writeRuleFile(t, "second.rules", "deny c.com\n")
 	saved := writeRuleFile(t, "saved.rules", "allow e.com\n")
 	cfg := &config.Firewall{
-		DefaultAction:  "ask",
-		RuleFiles:      []string{first, second},
-		SavedRulesFile: saved,
-		Rules:          []string{"deny d.com", "deny e.com"},
+		DefaultAction: "ask",
+		RuleFiles:     []string{first, second},
+		SavedRuleFile: saved,
+		Rules:         []string{"deny d.com", "deny e.com"},
 	}
 	rs, err := NewRuleSet(cfg)
 	if err != nil {
@@ -169,14 +169,14 @@ alow b.com
 		RuleFiles:     []string{missing},
 	}, missingErr)
 	expectNewRuleSetErr(t, &config.Firewall{
-		DefaultAction:  "ask",
-		SavedRulesFile: invalid,
+		DefaultAction: "ask",
+		SavedRuleFile: invalid,
 	}, invalidErr)
 	uncreatable := filepath.Join(t.TempDir(), "missing-dir", "saved.rules")
 	expectNewRuleSetErr(t, &config.Firewall{
-		DefaultAction:  "ask",
-		SavedRulesFile: uncreatable,
-	}, "saved rules file "+uncreatable+" cannot be created")
+		DefaultAction: "ask",
+		SavedRuleFile: uncreatable,
+	}, "saved rule file "+uncreatable+" cannot be created")
 }
 
 func expectNewRuleSetErr(t *testing.T, cfg *config.Firewall, wantErr string) {
@@ -189,9 +189,9 @@ func expectNewRuleSetErr(t *testing.T, cfg *config.Firewall, wantErr string) {
 	}
 }
 
-func TestNewRuleSetMissingSavedRulesFile(t *testing.T) {
+func TestNewRuleSetMissingSavedRuleFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "saved.rules")
-	cfg := &config.Firewall{DefaultAction: "ask", SavedRulesFile: missing}
+	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: missing}
 	if _, err := NewRuleSet(cfg); err != nil {
 		t.Errorf("NewRuleSet: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestNewRuleSetMissingSavedRulesFile(t *testing.T) {
 
 func TestSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "saved.rules")
-	cfg := &config.Firewall{DefaultAction: "ask", SavedRulesFile: path}
+	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: path}
 	rs, err := NewRuleSet(cfg)
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
@@ -219,7 +219,7 @@ func TestSave(t *testing.T) {
 	}
 	want := "allow a.com\ndeny [fd00::1]\n"
 	if string(content) != want {
-		t.Errorf("saved rules file = %q, want %q", content, want)
+		t.Errorf("saved rule file = %q, want %q", content, want)
 	}
 	// Save does not add rules to the set.
 	if got := rs.ResolverAction("a.com"); got != Ask {
@@ -236,7 +236,7 @@ func TestSave(t *testing.T) {
 	}
 }
 
-func TestSaveWithoutSavedRulesFile(t *testing.T) {
+func TestSaveWithoutSavedRuleFile(t *testing.T) {
 	rs, err := NewRuleSet(&config.Firewall{DefaultAction: "ask"})
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)

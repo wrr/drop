@@ -140,9 +140,9 @@ class TestPrompt(FirewallTestBase):
     @allocate_pty
     def test_prompt_always_allow_ip(self, pty):
         self.drop_init()
-        saved_rules_file = 'test.rules'
+        saved_rule_file = 'test.rules'
         fw_config = FirewallConfig(default_action='ask', ask_fallback='deny',
-                                   saved_rules_file=saved_rules_file)
+                                   saved_rule_file=saved_rule_file)
         with PromptAnswerer(pty, b'A') as answerer:
             self.assert_echo_allowed(fw_config, stdin=pty.child)
         self.assertTrue(answerer.answered)
@@ -151,19 +151,19 @@ class TestPrompt(FirewallTestBase):
         port = extract_port(entry.destination)
         self.assertIn(f'Allow connections to {TEST_IP} port {port}/tcp?',
                       answerer.output)
-        saved_rules = read(self.config_dir() / saved_rules_file)
+        saved_rules = read(self.config_dir() / saved_rule_file)
         self.assertEqual(f'allow {TEST_IP}:{port}/tcp\n', saved_rules)
         # Ensure the saved rule is loaded.
         fw_config = FirewallConfig(default_action='deny',
-                                   saved_rules_file=saved_rules_file)
+                                   saved_rule_file=saved_rule_file)
         self.assert_echo_allowed(fw_config, port=port)
 
     @allocate_pty
     def test_prompt_always_deny_ip(self, pty):
         self.drop_init()
-        saved_rules_file = 'test.rules'
+        saved_rule_file = 'test.rules'
         fw_config = FirewallConfig(default_action='ask', ask_fallback='allow',
-                                   saved_rules_file=saved_rules_file)
+                                   saved_rule_file=saved_rule_file)
         with PromptAnswerer(pty, b'D') as answerer:
             self.assert_echo_denied(fw_config, stdin=pty.child, proto='udp')
         self.assertTrue(answerer.answered)
@@ -172,29 +172,29 @@ class TestPrompt(FirewallTestBase):
         port = extract_port(entry.destination)
         self.assertIn(f'Allow connections to {TEST_IP} port {port}/udp?',
                       answerer.output)
-        saved_rules = read(self.config_dir() / saved_rules_file)
+        saved_rules = read(self.config_dir() / saved_rule_file)
         self.assertEqual(f'deny {TEST_IP}:{port}/udp\n', saved_rules)
         # Ensure the saved rule is loaded.
         fw_config = FirewallConfig(default_action='allow',
-                                   saved_rules_file=saved_rules_file)
+                                   saved_rule_file=saved_rule_file)
         self.assert_echo_denied(fw_config, proto='udp', port=port)
 
     @allocate_pty
     def test_prompt_always_allow_domain(self, pty):
         self.drop_init()
-        saved_rules_file = 'test.rules'
+        saved_rule_file = 'test.rules'
         fw_config = FirewallConfig(default_action='ask', ask_fallback='deny',
-                                   saved_rules_file=saved_rules_file)
+                                   saved_rule_file=saved_rule_file)
         with PromptAnswerer(pty, b'A') as answerer:
             self.assert_lookup_allowed(fw_config, stdin=pty.child)
         self.assertTrue(answerer.answered)
         self.assertIn(f'Allow connections to {TEST_DOMAIN}?', answerer.output)
         self.assertEqual('A', self.log_entry().prompt)
-        saved_rules = read(self.config_dir() / saved_rules_file)
+        saved_rules = read(self.config_dir() / saved_rule_file)
         self.assertEqual(f'allow {TEST_DOMAIN}\n', saved_rules)
         # Ensure the saved rule is loaded.
         fw_config = FirewallConfig(default_action='deny',
-                                   saved_rules_file=saved_rules_file)
+                                   saved_rule_file=saved_rule_file)
         self.assert_lookup_allowed(fw_config)
 
 

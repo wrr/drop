@@ -182,7 +182,7 @@ func TestLookupNetIPAsks(t *testing.T) {
 		fw, _ := newTestFirewall(Ask, Allow)
 		fw.SetPrompter(p)
 		path := filepath.Join(t.TempDir(), "saved.rules")
-		fw.rules.savedRulesFile = path
+		fw.rules.savedRuleFile = path
 		go p.Answer(c.key)
 		if got := lookupDenied(t, fw, "example.com."); got != c.deny {
 			t.Errorf("key %q: denied = %v, want %v", c.key, got, c.deny)
@@ -308,7 +308,7 @@ func TestFilterConnectionAsks(t *testing.T) {
 		fw, _ := newTestFirewall(Deny, Deny)
 		fw.SetPrompter(p)
 		path := filepath.Join(t.TempDir(), "saved.rules")
-		fw.rules.savedRulesFile = path
+		fw.rules.savedRuleFile = path
 		// The address rule makes the user decide about an address of an
 		// allowed domain.
 		addTestRules(t, fw.rules, []string{"allow example.com", "ask 192.0.2.0/24"})
@@ -496,7 +496,7 @@ func TestPromptAnswerLogged(t *testing.T) {
 	out := captureLog(fw)
 	go p.Answer('A')
 	lookupDenied(t, fw, "example.com.")
-	// Saving fails without saved_rules_file.
+	// Saving fails without saved_rule_file.
 	for _, w := range []string{"prompt=A action=allow", `level=ERROR msg="save firewall rule"`} {
 		if !strings.Contains(out.String(), w) {
 			t.Errorf("log %q does not contain %q", out, w)

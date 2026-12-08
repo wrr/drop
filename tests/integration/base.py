@@ -34,14 +34,14 @@ class FirewallConfig:
                  default_action: str = None,
                  ask_fallback: str = None,
                  rule_files: List[str] = None,
-                 saved_rules_file: str = None,
+                 saved_rule_file: str = None,
                  rules: List[str] = None):
         self.enabled = enabled
         self.log = log
         self.default_action = default_action
         self.ask_fallback = ask_fallback
         self.rule_files = rule_files
-        self.saved_rules_file = saved_rules_file
+        self.saved_rule_file = saved_rule_file
         self.rules = rules
 
     def toml_lines(self) -> List[str]:
@@ -51,7 +51,7 @@ class FirewallConfig:
             'default_action': self.default_action,
             'ask_fallback': self.ask_fallback,
             'rule_files': self.rule_files,
-            'saved_rules_file': self.saved_rules_file,
+            'saved_rule_file': self.saved_rule_file,
             'rules': self.rules,
         }
         lines = ['[net.firewall]']
