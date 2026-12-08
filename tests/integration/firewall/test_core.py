@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from firewall.base import Config, FirewallConfig, FirewallTestBase
+from base import write
+from firewall.base import (Config, FirewallConfig, FirewallTestBase,
+                           TEST_DOMAIN, TEST_IP)
 
 
 class TestFirewallCore(FirewallTestBase):
@@ -47,6 +49,58 @@ class TestFirewallCore(FirewallTestBase):
                                        config=config)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(self.nft_error, result.stderr)
+
+    def write_rule_file(self, name, rules):
+        """Writes rules, one per line, to the config dir. Returns the
+        name to put in rule_files or saved_rules_file."""
+        write(''.join(f'{r}\n' for r in rules), self.config_dir() / name)
+        return name
+
+    def test_rule_matching(self):
+        # Load order: rule files in the listed order, inline rules,
+        # saved rules. On a specificity tie the later rule wins.
+        self.drop_init()
+        denied_domain = 'denied.test'
+        first = self.write_rule_file('first.rules', [
+            f'allow {TEST_IP}:1201',  # used
+            f'allow {TEST_IP}:1202',  # overridden by second
+            # used, more specific than the later deny in the second file
+            f'allow {TEST_IP}:1205/tcp',
+            f'allow {TEST_DOMAIN}',  # used
+            f'allow {denied_domain}',  # overridden by second
+        ])
+        second = self.write_rule_file('second.rules', [
+            f'deny {TEST_IP}:1202',  # used
+            f'deny {TEST_IP}:1203',  # overridden by inline rule
+            f'deny {TEST_IP}:1205',  # used, only for udp
+            f'deny {denied_domain}',  # used
+        ])
+        saved = self.write_rule_file('saved.rules', [
+            f'deny {TEST_IP}:1204',  # used, only for tcp
+        ])
+        fw_config = FirewallConfig(
+            default_action='deny',
+            rule_files=[first, second],
+            rules=[
+                f'allow {TEST_IP}:1203',  # used
+                f'allow {TEST_IP}:1204',  # overridden by saved
+                f'allow {TEST_IP}:1204/udp',  # used
+            ],
+            saved_rules_file=saved)
+        self.assert_echo_allowed(fw_config, port=1201)
+        self.assert_echo_denied(fw_config, port=1202)
+        self.assert_echo_allowed(fw_config, port=1203)
+        self.assert_echo_denied(fw_config, port=1204)
+        self.assert_echo_allowed(fw_config, port=1204, proto='udp')
+        self.assert_echo_allowed(fw_config, port=1205)
+        self.assert_echo_denied(fw_config, port=1205, proto='udp')
+
+        self.assert_lookup_allowed(fw_config)
+        self.assert_lookup_denied(fw_config, domain=denied_domain)
+        # No address rule, allowed by the domain rule.
+        self.assert_echo_allowed(fw_config, domain=TEST_DOMAIN, port=1206)
+        # The address rule takes precedence over the domain rule.
+        self.assert_echo_denied(fw_config, domain=TEST_DOMAIN, port=1202)
 
 
 class TestFirewallCoreGvisor(TestFirewallCore):

@@ -175,9 +175,9 @@ class FirewallTestBase(TestBase):
         else:
             self.assert_log_missing()
 
-    def assert_echo_denied(self, fw_config=None, proto='tcp', port=0,
-                           expect_logs=True, stdin=None):
-        result, server = self.run_echo(fw_config, proto, domain=None,
+    def assert_echo_denied(self, fw_config=None, proto='tcp', domain=None,
+                           port=0, expect_logs=True, stdin=None):
+        result, server = self.run_echo(fw_config, proto, domain=domain,
                                        port=port, stdin=stdin)
         if proto == 'tcp':
             self.assertEqual(1, result.returncode)
@@ -188,7 +188,10 @@ class FirewallTestBase(TestBase):
             self.assertEqual('', result.stderr)
         self.assertEqual(0, server.requests)
         if expect_logs:
-            self.assert_connection_log('deny', proto, server.port)
+            if domain:
+                self.assert_dns_log('allow', domain, -2)
+            self.assert_connection_log('deny', proto, server.port,
+                                       domains=domain)
         else:
             self.assert_log_missing()
 
