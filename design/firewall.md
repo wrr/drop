@@ -52,7 +52,9 @@ ask_fallback = "deny"
 
 # Rule files, applied in the order listed: a rule from a later file
 # wins over an equally specific rule from an earlier one.
-# rules from saved_rules_file are applied last and then inline rules.
+# Inline rules are applied after the rule files, and rules from
+# saved_rules_file are applied last, so an "always allow"/"always
+# deny" decision wins over an equally specific config rule.
 rule_files = [
  "npm.rules"
  "pip.rules"
