@@ -66,7 +66,7 @@ saved_rules_file = "auto"
 
 # Rules written inline, same syntax as a rule file line.
 rules = [
-  "allow registry.npmjs.org:443",
+  "allow registry.npmjs.org",
   "deny  telemetry.example.com",
 ]
 
@@ -91,32 +91,34 @@ log = "denied-ask"
 
 
 ```
-allow  registry.npmjs.org:21,443
-allow  *.githubusercontent.com
+allow  registry.npmjs.org
 deny   telemetry.example.com
-allow  example.com:8443/udp
-ask    google.com/tcp
-allow  home.example.com:8080 localnet
+ask    example.org
 allow  73.23.75.23:45
+allow  73.23.75.23:80,443/tcp
+deny   192.168.0.0/16
+allow  192.168.0.0/16:8080/tcp
 ```
 
-More specific domain matching rules takes precedence over more generic
-ones.
+Domain rules match only the exact domain, not its subdomains. Domain
+rules do not support ports and protocol: an allowed domain allows
+connections to all ports, TCP and UDP, of the addresses it resolves
+to. Ports and protocol are supported only in IP address and address
+range rules.
 
-IP addresses take precedence over domain names.
+IP address and address range rules take precedence over domain rules.
 
-Missing ports in a rule mean all the ports. Such a rule has lower
-precedence than a rule for identical domain, but with the port
-specified.
+Missing ports in a rule mean all the ports. Missing protocol means
+both TCP and UDP.
 
-Missing protocol means TCP.
+Among the matching address rules, the more specific one wins: a longer
+prefix first, then a rule with ports, then a rule with a protocol.
 
-If several rules for the exact same domain exist, deny rule wins, then
-allow.
-`*` matches also apex domain `*.example.com` -> `example.com`
+If several equally specific rules match, the rule loaded later wins,
+regardless of its action.
 
-Connections to local network and special addresses are rejected, unless the
-rule has the localnet annotation. These include:
+Connections to local network and special addresses are rejected,
+unless allowed by an IP address or address range rule. These include:
 
 * private and special ranges: RFC1918, 100.64.0.0/10 (CGNAT,
   Tailscale), link-local including 169.254.169.254 (cloud metadata),
@@ -207,14 +209,9 @@ Alternatively, DNS process can listen on a 53 port in the sandbox namespace (but
 * Upon receiving a query, passes the domain to Firewall above for resolution. If Firewall returns:
   * Deny: returns NXDOMAIN
   * Allow: runs the query.
-  * Ask: DNS proxy asks the firewall for a fake, fresh IP address from
-    a pool maintained by the firewall (198.18.0.0/15 range) and
-    returns this address to the client as the address resolution. When
-    a connection to this IP is made, Firewall displays the prompt to
-    the user (at the connection time port and protocol are known), and
-    if the user allows the requests, runs a real DNS query, remembers
-    the peer IP address, adds a NAT rule to map the fake IP to the
-    peer's IP, and allows the connection.
+  * Ask: Firewall prompts the user about the domain before the query
+    is run (see "Prompts at DNS query time" below). If the user allows
+    the domain, the query is run, otherwise NXDOMAIN is returned.
 * passes query response to the Firewall.
 * Handles only A and AAAA queries. HTTPS/SVCB get an empty NOERROR
   answer (browsers fall back to A/AAAA). Other types (TXT, MX, SRV,
@@ -230,22 +227,15 @@ Alternatively, DNS process can listen on a 53 port in the sandbox namespace (but
   allowed within a session, there is little gain from complexity
   needed to later deny such connection based on DNS entry expiration.
 
-### DNS based filtering alternative mechanism
+### Prompts at DNS query time
 
-A considered alternative mode (rejected, unless building v1 surfaces
-unexpected problems).
-
-The user is prompted when DNS query is run and destination port is not
-yet known. If the user accepts the query to run a rule allowing
-connection to `ask_default_allowed_ports` is added automatically
-(either for local session or stored in the rules file) If later a
-connection is made to a port which is on this list, it is allowed. If
-a connection uses a different port, a new prompt is displayed.  If the
-list is empty, the user always needs to accept first the DNS
-resolution and then the actual connection attempt.  If
-ask_default_allowed_ports is set to a string "*", a rule allowing
-connections to all ports is added.  ask_default_allowed_ports = [22,
-443]
+The user is prompted when a DNS query is run, before the destination
+port and protocol are known. The answer adds a domain rule (for the
+session, or saved in the saved rules file), which, like all domain
+rules, allows or denies all ports and protocols of the addresses the
+domain resolves to. Connections to addresses not resolved from an
+allowed domain are prompted at connection time, when the port and
+protocol are known, and the answer adds an address rule.
 
 Advantages of this approach:
 
@@ -255,11 +245,12 @@ Advantages of this approach:
 * less complex
 
 Drawbacks of this approach:
-* User is queried before the destination port and protocol are known, the
-  answer must use some default list of ports.
-* DNS timeouts are short, often 1-5 seconds, not enough time for user
-  to respond to the prompt, which results in timed-out queries, not
-  the actual NXDOMAIN.
+* User is queried before the destination port and protocol are known,
+  so the answer applies to all ports of the domain.
+* DNS timeouts are short, often 1-5 seconds, not enough time for the
+  user to respond to the prompt. To give the user time to answer, with
+  the firewall enabled, Drop increases the timeout in the sandbox's
+  resolv.conf (`options timeout:30 attempts:3`).
 
 # Firewall prompt
 
