@@ -51,17 +51,16 @@ class TestFirewallCore(FirewallTestBase):
                 self.assertIn(self.nft_error, result.stderr)
 
     def write_rule_file(self, name, rules):
-        """Writes rules, one per line, to the config dir. Returns the
-        name to put in rule_files or saved_rule_file."""
+        """Writes rules, one per line, to the config dir."""
         write(''.join(f'{r}\n' for r in rules), self.config_dir() / name)
-        return name
 
     def test_rule_matching(self):
         # Load order: rule files in the listed order, inline rules,
         # saved rules. On a specificity tie the later rule wins.
         self.drop_init()
         denied_domain = 'denied.test'
-        first = self.write_rule_file('first.rules', [
+        first = 'first.rules'
+        self.write_rule_file(first, [
             f'allow {TEST_IP}:1201',  # used
             f'allow {TEST_IP}:1202',  # overridden by second
             # used, more specific than the later deny in the second file
@@ -69,13 +68,15 @@ class TestFirewallCore(FirewallTestBase):
             f'allow {TEST_DOMAIN}',  # used
             f'allow {denied_domain}',  # overridden by second
         ])
-        second = self.write_rule_file('second.rules', [
+        second = 'second.rules'
+        self.write_rule_file(second, [
             f'deny {TEST_IP}:1202',  # used
             f'deny {TEST_IP}:1203',  # overridden by inline rule
             f'deny {TEST_IP}:1205',  # used, only for udp
             f'deny {denied_domain}',  # used
         ])
-        saved = self.write_rule_file('saved.rules', [
+        saved = 'saved.rules'
+        self.write_rule_file(saved, [
             f'deny {TEST_IP}:1204',  # used, only for tcp
         ])
         fw_config = FirewallConfig(
