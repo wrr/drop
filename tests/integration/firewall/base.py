@@ -105,16 +105,18 @@ class FirewallTestBase(TestBase):
     def log_path(self):
         return self.env_dir() / 'log' / 'firewall.log'
 
-    def run_echo(self, fw_config, proto, domain, port, stdin=None):
+    def run_nc(self, fw_config, proto, addr, port, stdin=None):
         config = Config(firewall=fw_config)
         kwargs = {'stdin': stdin} if stdin is not None else {}
+        flags = '-u -W 1' if proto == 'udp' else '-N'
+        return self.drop_run(
+            f'bash -c "echo -n hello | nc {flags} -w 10 -v {addr} {port}"',
+            config=config, **kwargs)
+
+    def run_echo(self, fw_config, proto, domain, port, stdin=None):
         with EchoServer(TEST_IP, port, proto) as echo:
-            flags = '-u -W 1' if proto == 'udp' else '-N'
-            addr = domain or TEST_IP
-            result = self.drop_run(
-                f'bash -c "echo -n hello | '
-                f'nc {flags} -w 10 -v {addr} {echo.port}"',
-                config=config, **kwargs)
+            result = self.run_nc(fw_config, proto, domain or TEST_IP,
+                                 echo.port, stdin)
         return result, echo
 
     def run_lookup(self, fw_config, domain, stdin=None):
@@ -142,11 +144,13 @@ class FirewallTestBase(TestBase):
             self.fail(f'No log entry {idx}, {len(entries)} entries')
 
     def assert_connection_log(self, action, proto, port, domains=None,
-                              log_idx=-1):
+                              log_idx=-1, addr=TEST_IP):
         entry = self.log_entry(log_idx)
         self.assertEqual('INFO', entry.level)
         self.assertEqual('connect', entry.msg)
-        self.assertEqual(f'{TEST_IP}:{port}/{proto}', entry.destination)
+        if ':' in addr:
+            addr = f'[{addr}]'
+        self.assertEqual(f'{addr}:{port}/{proto}', entry.destination)
         self.assertEqual(domains, entry.domains)
         self.assertEqual(action, entry.action)
 
@@ -179,13 +183,7 @@ class FirewallTestBase(TestBase):
                            port=0, expect_logs=True, stdin=None):
         result, server = self.run_echo(fw_config, proto, domain=domain,
                                        port=port, stdin=stdin)
-        if proto == 'tcp':
-            self.assertEqual(1, result.returncode)
-            self.assertIn('Connection refused', result.stderr)
-        else:
-            self.assertEqual(0, result.returncode)
-            self.assertEqual('', result.stdout)
-            self.assertEqual('', result.stderr)
+        self.assert_nc_denied(result, proto)
         self.assertEqual(0, server.requests)
         if expect_logs:
             if domain:
@@ -194,6 +192,23 @@ class FirewallTestBase(TestBase):
                                        domains=domain)
         else:
             self.assert_log_missing()
+
+    def assert_nc_denied(self, result, proto):
+        if proto == 'tcp':
+            self.assertEqual(1, result.returncode)
+            self.assertIn('Connection refused', result.stderr)
+        else:
+            self.assertEqual(0, result.returncode)
+            self.assertEqual('', result.stdout)
+            self.assertEqual('', result.stderr)
+
+    def assert_connection_denied(self, fw_config, addr, port=80,
+                                 proto='tcp'):
+        """Asserts a connection to addr, an IP address with no server, is
+        denied. For udp, only the log shows the connection was denied."""
+        result = self.run_nc(fw_config, proto, addr, port)
+        self.assert_nc_denied(result, proto)
+        self.assert_connection_log('deny', proto, port, addr=addr)
 
     def assert_lookup_allowed(self, fw_config, domain=TEST_DOMAIN,
                               stdin=None):

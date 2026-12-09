@@ -103,6 +103,32 @@ class TestFirewallCore(FirewallTestBase):
         # The address rule takes precedence over the domain rule.
         self.assert_echo_denied(fw_config, domain=TEST_DOMAIN, port=1202)
 
+    def test_localnet_preset(self):
+        self.drop_init()
+        deny_preset = self.config_dir() / 'localnet_deny.rules'
+        ask_preset = self.config_dir() / 'localnet_ask.rules'
+        deny_preset.unlink()
+        ask_preset.unlink()
+        fw_config = FirewallConfig(default_action='allow',
+                                   rule_files=['localnet_deny.rules'])
+        self.assert_echo_allowed(fw_config)
+        # Recreated, because listed in rule_files.
+        self.assertTrue(deny_preset.exists())
+        self.assertFalse(ask_preset.exists())
+
+        for addr, port, proto in [
+                ('10.1.2.3', 80, 'tcp'),
+                ('172.16.1.2', 80, 'tcp'),
+                ('192.168.1.1', 80, 'tcp'),
+                ('192.168.1.1', 53, 'udp'),
+                ('100.64.1.2', 80, 'tcp'),
+                ('169.254.169.254', 80, 'tcp'),
+                ('224.0.0.251', 5353, 'udp'),
+        ]:
+            with self.subTest(addr=addr, proto=proto):
+                self.assert_connection_denied(fw_config, addr, port=port,
+                                              proto=proto)
+
 
 class TestFirewallCoreGvisor(TestFirewallCore):
     runtime = 'gvisor'

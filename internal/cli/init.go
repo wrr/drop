@@ -21,6 +21,7 @@ import (
 	"os"
 
 	"github.com/wrr/drop/internal/config"
+	"github.com/wrr/drop/internal/firewall"
 	"github.com/wrr/drop/internal/jailfs"
 	"github.com/wrr/drop/internal/osutil"
 )
@@ -58,6 +59,10 @@ func initEnv(envId string, noCwd bool, homeDir, dropHome string) error {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "Wrote base Drop config to %s\n", baseConfigPath)
+	}
+	configDir := jailfs.ConfigDir(homeDir)
+	if err := firewall.CreatePresets(configDir); err != nil {
+		return err
 	}
 
 	envConfigPath := jailfs.EnvConfigPath(homeDir, envId)

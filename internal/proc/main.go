@@ -57,6 +57,10 @@ func Main() error {
 	// Created early, so an invalid rule fails early.
 	var rules *firewall.RuleSet
 	if cfg.Net.IsFirewallEnabled() {
+		configDir := jailfs.ConfigDir(args.Paths.HostHome)
+		if err := firewall.CreateMissingPresets(cfg.Net.Firewall, configDir); err != nil {
+			return err
+		}
 		savedRuleAutoPath := jailfs.EnvSavedRuleFilePath(args.Paths.HostHome, args.EnvId)
 		rules, err = firewall.NewRuleSet(cfg.Net.Firewall, savedRuleAutoPath)
 		if err != nil {
