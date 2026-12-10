@@ -379,7 +379,7 @@ class TestCore(base.TestBase):
         config_dir = self.config_dir(drop_home)
         env1_config = config_dir / 'env1.toml'
         self.assertTrue(env1_config.exists())
-        # Written by the firewall for saved_rule_file = "auto".
+        # Written by the firewall when saved_rule_file is not set.
         env1_rules = config_dir / 'env1.env.rules'
         env2_rules = config_dir / 'env2.env.rules'
         base.write('allow example.com\n', env1_rules)

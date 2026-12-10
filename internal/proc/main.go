@@ -61,8 +61,8 @@ func Main() error {
 		if err := firewall.CreateMissingPresets(cfg.Net.Firewall, configDir); err != nil {
 			return err
 		}
-		savedRuleAutoPath := jailfs.EnvSavedRuleFilePath(args.Paths.HostHome, args.EnvId)
-		rules, err = firewall.NewRuleSet(cfg.Net.Firewall, savedRuleAutoPath)
+		envSavedRuleFilePath := jailfs.EnvSavedRuleFilePath(args.Paths.HostHome, args.EnvId)
+		rules, err = firewall.NewRuleSet(cfg.Net.Firewall, envSavedRuleFilePath)
 		if err != nil {
 			return err
 		}

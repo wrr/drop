@@ -15,6 +15,8 @@
 package firewall
 
 import (
+	"errors"
+	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -202,9 +204,12 @@ func TestNewRuleSetMissingSavedRuleFile(t *testing.T) {
 }
 
 func TestSave(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "saved.rules")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "saved.rules")
+	// Not used, because SavedRuleFile is set.
+	defaultFile := filepath.Join(dir, "default.rules")
 	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: path}
-	rs, err := NewRuleSet(cfg, "")
+	rs, err := NewRuleSet(cfg, defaultFile)
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}
@@ -225,6 +230,9 @@ func TestSave(t *testing.T) {
 	if string(content) != want {
 		t.Errorf("saved rule file = %q, want %q", content, want)
 	}
+	if _, err := os.Stat(defaultFile); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("default rule file %s created", defaultFile)
+	}
 	// Save does not add rules to the set.
 	if got := rs.ResolverAction("a.com"); got != Ask {
 		t.Errorf("ResolverAction(a.com) = %v, want %v", got, Ask)
@@ -240,10 +248,10 @@ func TestSave(t *testing.T) {
 	}
 }
 
-func TestSaveAutoPath(t *testing.T) {
-	autoPath := writeRuleFile(t, "auto.rules", "allow a.com\n")
-	cfg := &config.Firewall{DefaultAction: "ask", SavedRuleFile: "auto"}
-	rs, err := NewRuleSet(cfg, autoPath)
+func TestSaveToDefaultFile(t *testing.T) {
+	defaultFile := writeRuleFile(t, "default.rules", "allow a.com\n")
+	cfg := &config.Firewall{DefaultAction: "ask"}
+	rs, err := NewRuleSet(cfg, defaultFile)
 	if err != nil {
 		t.Fatalf("NewRuleSet: %v", err)
 	}
@@ -253,13 +261,13 @@ func TestSaveAutoPath(t *testing.T) {
 	if err := rs.Save(Rule{action: Deny, domain: "b.com"}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	content, err := os.ReadFile(autoPath)
+	content, err := os.ReadFile(defaultFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "allow a.com\ndeny b.com\n"
 	if string(content) != want {
-		t.Errorf("auto rule file = %q, want %q", content, want)
+		t.Errorf("default rule file = %q, want %q", content, want)
 	}
 }
 

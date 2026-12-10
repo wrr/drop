@@ -41,8 +41,8 @@ type RuleSet struct {
 }
 
 // NewRuleSet creates a RuleSet as configured by the cfg.
-// If cfg.savedRuleFile is "auto", savedRuleAutoPath is used.
-func NewRuleSet(cfg *config.Firewall, savedRuleAutoPath string) (*RuleSet, error) {
+// If cfg.SavedRuleFile is not set, defaultSavedRuleFile is used.
+func NewRuleSet(cfg *config.Firewall, defaultSavedRuleFile string) (*RuleSet, error) {
 	defaultAction, err := parseAction(cfg.DefaultAction)
 	if err != nil {
 		return nil, err
@@ -58,12 +58,11 @@ func NewRuleSet(cfg *config.Firewall, savedRuleAutoPath string) (*RuleSet, error
 			return nil, err
 		}
 	}
-	if cfg.SavedRuleFile != "" {
-		if cfg.IsSavedRuleFileAuto() {
-			rules.savedRuleFile = savedRuleAutoPath
-		} else {
-			rules.savedRuleFile = cfg.SavedRuleFile
-		}
+	rules.savedRuleFile = cfg.SavedRuleFile
+	if rules.savedRuleFile == "" {
+		rules.savedRuleFile = defaultSavedRuleFile
+	}
+	if rules.savedRuleFile != "" {
 		err := addRulesFromFile(rules.savedRuleFile, rules)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {

@@ -46,8 +46,9 @@ type Firewall struct {
 	RuleFiles []string `toml:"rule_files"`
 	// File where "always allow" and "always deny" decisions are
 	// saved. Used as a rule file automatically (no need to list it in
-	// rule_files). If set to "auto", {env_id}.env.rules is used, and
-	// removed automatically when the Drop environment is removed.
+	// rule_files). If not set, {env_id}.env.rules is used.
+	// {env_id}.env.rules is the only rule file removed automatically
+	// when the Drop environment is removed.
 	SavedRuleFile string `toml:"saved_rule_file"`
 	// Inline rules.
 	Rules []string `toml:"rules"`
@@ -55,10 +56,6 @@ type Firewall struct {
 
 func (fw *Firewall) IsLogEnabled() bool {
 	return fw.Log != ToggleOff
-}
-
-func (fw *Firewall) IsSavedRuleFileAuto() bool {
-	return fw.SavedRuleFile == "auto"
 }
 
 func setFirewallDefaults(fw *Firewall) {
@@ -106,7 +103,7 @@ func firewallPathsToAbs(fw *Firewall, configDir, homeDir string) error {
 		}
 		fw.RuleFiles[i] = absPath
 	}
-	if fw.SavedRuleFile != "" && !fw.IsSavedRuleFileAuto() {
+	if fw.SavedRuleFile != "" {
 		absPath, err := includedFileAbsPath(fw.SavedRuleFile, configDir, homeDir)
 		if err != nil {
 			return fmt.Errorf("saved_rule_file %v", err)
