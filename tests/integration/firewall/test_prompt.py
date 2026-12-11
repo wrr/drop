@@ -29,6 +29,11 @@ CURSOR_POSITION_QUERY = '\x1b[6n'
 CURSOR_POSITION_REPORT = b'\x1b[1;1R'
 
 
+def strip_csi(s):
+    """Removes terminal control sequences, such as styles, from s."""
+    return re.sub(r'\x1b\[[0-9;?]*[@-~]', '', s)
+
+
 def extract_port(destination):
     """Returns the port from a log destination, 'ip:port/proto'."""
     port = destination.rpartition(':')[2].partition('/')[0]
@@ -70,7 +75,7 @@ class PromptAnswerer:
                 os.write(self.pty.parent, CURSOR_POSITION_REPORT)
                 self._cursor_queries_answered += 1
             # The choices are printed only once Drop accepts keys.
-            if '[a]llow' in self.output:
+            if '[a] allow' in strip_csi(self.output):
                 os.write(self.pty.parent, self.key)
                 self.answered = True
                 return

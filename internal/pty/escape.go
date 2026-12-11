@@ -26,6 +26,8 @@ const (
 	g0ASCII       = esc + "(B" // SCS loads ASCII into G0
 	eraseLine     = csi + "2K"
 	resetStyle    = csi + "0m"
+	bold          = csi + "1m"
+	boldOff       = csi + "22m"
 	// Slate blue from the 256-color palette.
 	accentColor  = csi + "38;5;67m"
 	defaultColor = csi + "39m"

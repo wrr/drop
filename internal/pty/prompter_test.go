@@ -123,38 +123,46 @@ func TestScrollRows(t *testing.T) {
 
 func TestFormatChoices(t *testing.T) {
 	choices := []Choice{
-		{Key: 'a', Label: "[a]llow"},
-		{Key: 'd', Label: "[d]eny"},
-		{Key: 'A', Label: "[A]llow always"},
-		{Key: 'D', Label: "[D]eny always"},
-		{Key: 'x', Label: "[x]"},
+		{Key: 'a', Label: "allow"},
+		{Key: 'd', Label: "deny"},
+		{Key: 'A', Label: "always allow"},
+		{Key: 'D', Label: "always deny"},
+		{Key: 'x', Label: ""},
 	}
 	highlight := func(label string) string {
 		return reverseVideo + label + reverseVideoOff
 	}
+	key := func(k string) string {
+		return "[" + bold + accentColor + k + defaultColor + boldOff + "] "
+	}
+	allow := key("a") + "allow"
+	deny := key("d") + "deny"
+	alwaysAllow := key("A") + "always allow"
+	alwaysDeny := key("D") + "always deny"
+	x := key("x")
 	cases := []struct {
 		selected int
 		want     []string
 	}{
 		{-1, []string{
-			"[a]llow          [d]eny",
-			"[A]llow always   [D]eny always",
-			"[x]",
+			allow + "          " + deny,
+			alwaysAllow + "   " + alwaysDeny,
+			x,
 		}},
 		{0, []string{
-			highlight("[a]llow") + "          [d]eny",
-			"[A]llow always   [D]eny always",
-			"[x]",
+			highlight(allow) + "          " + deny,
+			alwaysAllow + "   " + alwaysDeny,
+			x,
 		}},
 		{3, []string{
-			"[a]llow          [d]eny",
-			"[A]llow always   " + highlight("[D]eny always"),
-			"[x]",
+			allow + "          " + deny,
+			alwaysAllow + "   " + highlight(alwaysDeny),
+			x,
 		}},
 		{4, []string{
-			"[a]llow          [d]eny",
-			"[A]llow always   [D]eny always",
-			highlight("[x]"),
+			allow + "          " + deny,
+			alwaysAllow + "   " + alwaysDeny,
+			highlight(x),
 		}},
 	}
 	for _, c := range cases {
@@ -229,17 +237,17 @@ func TestQuestionBoxFrameColor(t *testing.T) {
 func TestLayoutHidesChoices(t *testing.T) {
 	d := &dialog{
 		formatQuestion: func(int) []string { return []string{"Allow?"} },
-		choices:        []Choice{{Key: 'y', Label: "[y]es"}},
+		choices:        []Choice{{Key: 'y', Label: "yes"}},
 		selectedChoice: -1,
 	}
 	hidden := d.layout(10, 40)
 	hiddenRows := d.boxRows
 	d.showChoices = true
 	shown := d.layout(10, 40)
-	if strings.Contains(hidden, "[y]es") {
+	if strings.Contains(hidden, "] yes") {
 		t.Error("choices shown before the input discard ended")
 	}
-	if !strings.Contains(shown, "[y]es") {
+	if !strings.Contains(shown, "] yes") {
 		t.Error("choices not shown")
 	}
 	// Showing the choices must not resize the box.
@@ -300,7 +308,7 @@ func TestAskRedrawsOnResize(t *testing.T) {
 		formatQuestion := func(maxWidth int) []string {
 			return []string{fmt.Sprintf("width %d", maxWidth)}
 		}
-		choice, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "[y]es"}})
+		choice, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "yes"}})
 		done <- result{choice, err}
 	}()
 	readUntil(t, tf.hostOutputReader, cursorPositionQuery)
@@ -335,7 +343,7 @@ func TestAskScrollsContentForDialog(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		formatQuestion := func(int) []string { return []string{"Allow?"} }
-		_, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "[y]es"}})
+		_, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "yes"}})
 		done <- err
 	}()
 	readUntil(t, tf.hostOutputReader, cursorPositionQuery)

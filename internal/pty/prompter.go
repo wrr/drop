@@ -37,7 +37,7 @@ const (
 type Choice struct {
 	// Key the user presses, unique within the question.
 	Key byte
-	// Shown in the question, for example "[a]llow".
+	// Describes the answer, for example "allow". Shown after the key.
 	Label string
 }
 
@@ -299,24 +299,26 @@ func tooSmallBox(rows, cols int) (string, int) {
 	return clearLine(rows-1) + string(msg), 1
 }
 
-// formatChoices lays out the choice labels two per row, aligned in
-// columns.
+// formatChoices lays out the choices, "[key] label", two per row,
+// aligned in columns.
 func formatChoices(choices []Choice, selectedChoice int) []string {
-	highlight := func(label string, i int) string {
-		if i != selectedChoice {
-			return label
+	labels := make([]string, len(choices))
+	for i, c := range choices {
+		key := bold + accentColor + string(c.Key) + defaultColor + boldOff
+		labels[i] = "[" + key + "] " + c.Label
+		if i == selectedChoice {
+			labels[i] = reverseVideo + labels[i] + reverseVideoOff
 		}
-		return reverseVideo + label + reverseVideoOff
 	}
 	colWidth := 0
-	for i := 0; i < len(choices); i += 2 {
-		colWidth = max(colWidth, visibleWidth(choices[i].Label))
+	for i := 0; i < len(labels); i += 2 {
+		colWidth = max(colWidth, visibleWidth(labels[i]))
 	}
 	var rows []string
-	for i := 0; i < len(choices); i += 2 {
-		row := highlight(choices[i].Label, i)
-		if i+1 < len(choices) {
-			row = pad(row, colWidth+choiceGap) + highlight(choices[i+1].Label, i+1)
+	for i := 0; i < len(labels); i += 2 {
+		row := labels[i]
+		if i+1 < len(labels) {
+			row = pad(row, colWidth+choiceGap) + labels[i+1]
 		}
 		rows = append(rows, row)
 	}
