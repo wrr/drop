@@ -12,9 +12,136 @@ programs, such as web browsers, connect to a multitude of
 destinations.
 
 Filtering with interactive prompts is especially useful because
-unexpected outgoing connections can reveal malicious or compromised
-code, which often contacts an attacker-controlled server to receive
-commands or upload the user's data.
+unexpected outgoing connections can reveal malicious code, which
+often contacts an attacker-controlled server to receive commands or
+upload the user's data.
+
+## Rules
+
+Firewall rules determine the action to perform with the outgoing
+traffic. The supported actions are:
+
+- `ask` - displays an interactive prompt asking the user for a decision.
+- `deny` - denies the traffic.
+- `allow` - allows the traffic.
+
+The firewall supports domain rules and IP address rules.
+
+### Domain rules
+
+Domain rules are matched during the DNS resolution. The rules have the
+following form:
+
+```
+<ask|deny|allow> <domain>
+```
+
+for example:
+
+```
+allow example.com
+ask wikipedia.org
+deny evil.com
+```
+
+A rule doesn't match subdomains: `allow example.com` doesn't allow
+`www.example.com`.
+
+The firewall acts as a DNS server for the sandbox and forwards only
+allowed DNS queries to the host's configured DNS server. Denied
+queries result in `NXDOMAIN` response and do not reach the
+internet. This prevents DNS exfiltration, as long as the firewall
+doesn't allow connections to other DNS servers.
+
+If a domain is allowed, the firewall allows subsequent connections to
+all IP addresses of the domain with all protocols and ports, unless
+there are IP address rules that match these subsequent requests.
+
+### IP address rules
+
+IP address rules are handled when a connection is established, using
+the Linux netfilter machinery. The rules have the following
+form:
+
+```
+<ask|deny|allow> <IP address or IP address range>[:port1,port2,...][/proto]
+```
+
+for example:
+
+```
+# IPv4 plain address
+ask 203.0.113.23
+# IPv4 address with port
+allow 192.0.2.0:443
+# IPv4 address with port and protocol
+deny 192.0.2.0:80/tcp
+# IPv4 address range
+ask 10.0.0.0/8
+# IPv4 address range with multiple ports and protocol
+allow 192.0.2.0/24:443,21,156/tcp
+
+# IPv6 plain address
+ask [2001:db8:85a3::8a2e:370:7334]
+# IPv6 address with port
+deny [2001:4860:4860::8888]:53
+# IPv6 address range with multiple ports and protocol
+allow [fd00::/8]:443,21/tcp
+```
+
+Denied connections result in connection resets for TCP and ICMP errors
+for UDP. This allows the clients to detect the failures quickly,
+without timeouts.
+
+If a rule specifies no ports, it matches all ports. If it specifies no
+protocol, it matches all protocols.
+
+### Rule matching order
+
+When a connection is made, IP address rules are matched against the
+connection parameters. If multiple rules match the connection, the
+most specific one is used:
+
+First, the range is checked:
+
+* Rules with more specific IP address range win over the rules with
+  broader IP address range.
+
+If after the range check still multiple rules match, port is checked:
+
+* Rules with the port matching the connection win over the rules
+  without the port specified.
+
+If still multiple rules match, protocol is checked:
+
+* Rules with the protocol matching the connection win over the rules
+  without the protocol specified.
+
+If still multiple rules match, the rule loaded last is used. Rules are
+loaded in the following order:
+
+1) Rules from files specified in `rule_files` in the order the files are listed.
+2) Inline rules specified on the `rules` list.
+3) Rules from the `saved_rule_file`, which includes all the prompt answers.
+
+If no IP address rule matches the connection, but the IP address
+belongs to a domain that was allowed during a DNS lookup, the
+connection is allowed. Otherwise the `default_action` is used.
+
+### Shared IP addresses
+
+An IP address can be shared by many domains. A lookup for allowed
+domain will allow subsequent request to the returned IP address, even if
+this address is also used by a denied domain.
+
+For example, say a DNS lookup for an allowed domain
+`example.com` returns an IP address `203.0.113.23` which is an address
+of an HTTP reverse proxy shared between `example.com` and
+`evil.com`. DNS requests resolving the denied `evil.com` will still
+fail. But a direct connection to `203.0.113.23` will be allowed, and
+this direct connection can be used to make an HTTP request to
+`evil.com`. The firewall doesn't work on application level and doesn't
+examine content of HTTP requests.
 
 ## Configuration
 
@@ -41,14 +168,13 @@ attached). Allowed values are `"deny"` (default) or `"allow"`.
 #### `rule_files`
 
 A list of file paths with firewall rules to be loaded. Relative paths
-are resolved relative to the location of the config file that sets
-them.
+are resolved relative to the location of the config file.
 
 #### `saved_rule_file`
 
 A path to a file where interactive prompt 'Always allow' and 'Always
 deny' answers are saved as rules. A relative path is resolved relative
-to the location of the config file that sets it.
+to the location of the config file.
 
 Rules from a `saved_rule_file` are automatically loaded; the file path
 doesn't need to be repeated in the `rule_files` list.
@@ -65,8 +191,8 @@ A list of inline rules.
 
 `log = false` disables the firewall logging. If log is enabled
 (default), all connection attempts and DNS queries sent from the
-sandbox via the default sandbox resolver are logged to files located
-by default at `~/.local/share/drop/envs/<env-id>/log/firewall.log`.
+sandbox to Drop's DNS server are logged. By default the log file
+is at `~/.local/share/drop/envs/<env-id>/log/firewall.log`.
 
 #### `enabled`
 
