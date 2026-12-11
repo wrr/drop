@@ -265,11 +265,14 @@ func questionBox(lines, choiceLines []string, rows, cols int) (string, int, bool
 
 	var box strings.Builder
 	titleRule := strings.Repeat("─", width-2-visibleWidth(boxTitle))
-	box.WriteString(clearLine(top) + "┌" + boxTitle + titleRule + "┐")
-	for i, line := range lines {
-		box.WriteString(clearLine(top+1+i) + "│ " + pad(line, innerWidth) + " │")
+	frame := func(s string) string {
+		return accentColor + s + defaultColor
 	}
-	box.WriteString(clearLine(rows-1) + "└" + rule + "┘")
+	box.WriteString(clearLine(top) + frame("┌"+boxTitle+titleRule+"┐"))
+	for i, line := range lines {
+		box.WriteString(clearLine(top+1+i) + frame("│") + " " + pad(line, innerWidth) + " " + frame("│"))
+	}
+	box.WriteString(clearLine(rows-1) + frame("└"+rule+"┘"))
 	col := frameWidth/2 + visibleWidth(lines[cursorIdx])
 	box.WriteString(moveTo(top+1+cursorIdx, col))
 	return box.String(), questionRows, true
@@ -330,11 +333,11 @@ func pad(text string, width int) string {
 }
 
 // clearLine returns the sequences that erase the line and leave the
-// cursor in its first column, ready for drawing in the prompt style.
+// cursor in its first column, ready for drawing in the default style.
 func clearLine(row int) string {
 	// Colors are reset first, because the terminal erases with the
 	// current background color, which belongs to the sandboxed program.
-	return resetStyle + moveTo(row, 0) + eraseLine + promptStyle
+	return resetStyle + moveTo(row, 0) + eraseLine
 }
 
 // sanitize removes terminal control characters from s.

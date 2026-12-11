@@ -74,7 +74,7 @@ func TestVisibleWidth(t *testing.T) {
 		{"abc", 3},
 		{"zażółć", 6},
 		{reverseVideo + "[y]es" + reverseVideoOff, 5},
-		{promptStyle + "a" + resetStyle + "b", 2},
+		{accentColor + "a" + defaultColor + "b", 2},
 		// Unterminated sequence.
 		{"a" + csi + "1;", 1},
 	}
@@ -202,6 +202,27 @@ func TestQuestionBoxHighlightedChoice(t *testing.T) {
 	totalVisible := boxRows * 22
 	if got := visibleWidth(box); got != totalVisible {
 		t.Errorf("box width = %d columns, want %d", got, totalVisible)
+	}
+}
+
+func TestQuestionBoxFrameColor(t *testing.T) {
+	lines := []string{"Allow example.com?"}
+	box, _, fits := questionBox(lines, []string{"[a]llow"}, 4, 22)
+	if !fits {
+		t.Fatal("box doesn't fit")
+	}
+	for _, want := range []string{
+		accentColor + "┌" + boxTitle,
+		accentColor + "│" + defaultColor + " Allow example.com?",
+		accentColor + "└",
+	} {
+		if !strings.Contains(box, want) {
+			t.Errorf("box %q doesn't contain %q", box, want)
+		}
+	}
+	// The question and choices are in the default color.
+	if strings.Count(box, accentColor) != strings.Count(box, defaultColor) {
+		t.Errorf("box %q leaves the accent color on", box)
 	}
 }
 

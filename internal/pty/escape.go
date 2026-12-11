@@ -26,7 +26,9 @@ const (
 	g0ASCII       = esc + "(B" // SCS loads ASCII into G0
 	eraseLine     = csi + "2K"
 	resetStyle    = csi + "0m"
-	promptStyle   = csi + "1;33m" // Bold with yellow foreground
+	// Slate blue from the 256-color palette.
+	accentColor  = csi + "38;5;67m"
+	defaultColor = csi + "39m"
 	// DSR, the terminal replies with CSI row;col R.
 	cursorPositionQuery = csi + "6n"
 	// Swaps foreground and background colors.
