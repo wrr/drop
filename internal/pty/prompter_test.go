@@ -175,24 +175,24 @@ func TestFormatChoices(t *testing.T) {
 func TestQuestionBoxFits(t *testing.T) {
 	lines := []string{"Allow example.com?"}
 	choiceLines := []string{"[a]llow"}
-	// 18 columns of text plus the frame, 2 lines plus the top and bottom
-	// border.
+	// 18 columns of text plus the frame, 2 lines plus the empty line
+	// between them, plus the top and bottom border.
 	cases := []struct {
 		rows, cols int
 		want       bool
 	}{
-		{4, 22, true},
+		{5, 22, true},
 		{10, 80, true},
-		{3, 22, false},
-		{4, 21, false},
+		{4, 22, false},
+		{5, 21, false},
 	}
 	for _, c := range cases {
 		_, boxRows, fits := questionBox(lines, choiceLines, c.rows, c.cols)
 		if fits != c.want {
 			t.Errorf("%dx%d: fits = %v, want %v", c.cols, c.rows, fits, c.want)
 		}
-		if fits && boxRows != 4 {
-			t.Errorf("%dx%d: box rows = %d, want 4", c.cols, c.rows, boxRows)
+		if fits && boxRows != 5 {
+			t.Errorf("%dx%d: box rows = %d, want 5", c.cols, c.rows, boxRows)
 		}
 	}
 }
@@ -202,7 +202,7 @@ func TestQuestionBoxHighlightedChoice(t *testing.T) {
 	choiceLines := []string{reverseVideo + "[a]llow" + reverseVideoOff}
 	// The same size as the smallest fitting box in TestQuestionBoxFits,
 	// the highlight takes no columns.
-	box, boxRows, fits := questionBox(lines, choiceLines, 4, 22)
+	box, boxRows, fits := questionBox(lines, choiceLines, 5, 22)
 	if !fits {
 		t.Fatal("box doesn't fit")
 	}
@@ -215,7 +215,7 @@ func TestQuestionBoxHighlightedChoice(t *testing.T) {
 
 func TestQuestionBoxFrameColor(t *testing.T) {
 	lines := []string{"Allow example.com?"}
-	box, _, fits := questionBox(lines, []string{"[a]llow"}, 4, 22)
+	box, _, fits := questionBox(lines, []string{"[a]llow"}, 5, 22)
 	if !fits {
 		t.Fatal("box doesn't fit")
 	}
@@ -347,13 +347,13 @@ func TestAskScrollsContentForDialog(t *testing.T) {
 		done <- err
 	}()
 	readUntil(t, tf.hostOutputReader, cursorPositionQuery)
-	// The cursor in the last row, the 4 rows box needs all of them.
+	// The cursor in the last row, the 5 rows box needs all of them.
 	write(t, tf.hostInputWriter, "\x1b[10;1R")
-	readUntil(t, tf.hostOutputReader, saveCursor+selectASCII+g0ASCII+scrollUp(4))
+	readUntil(t, tf.hostOutputReader, saveCursor+selectASCII+g0ASCII+scrollUp(5))
 
 	noInputDiscard(tf.fwd)
 	write(t, tf.hostInputWriter, "y")
-	readUntil(t, tf.hostOutputReader, restoreCursor+cursorUp(4))
+	readUntil(t, tf.hostOutputReader, restoreCursor+cursorUp(5))
 	select {
 	case err := <-done:
 		if err != nil {

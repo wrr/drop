@@ -16,6 +16,7 @@ package pty
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -250,7 +251,8 @@ func questionBox(lines, choiceLines []string, rows, cols int) (string, int, bool
 		lines = []string{""}
 	}
 	cursorIdx := cursorLine(lines)
-	lines = append(lines, choiceLines...)
+	// An empty line between the question and the choices.
+	lines = slices.Concat(lines, []string{""}, choiceLines)
 	questionRows := 2 + len(lines)
 	needCols := visibleWidth(boxTitle) + 2
 	for _, line := range lines {
