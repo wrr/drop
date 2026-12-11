@@ -55,7 +55,7 @@ doesn't allow connections to other DNS servers.
 
 If a domain is allowed, the firewall allows subsequent connections to
 all IP addresses of the domain with all protocols and ports, unless
-there are IP address rules that match these subsequent requests.
+there are IP address rules that match these subsequent connections.
 
 ### IP address rules
 
