@@ -49,11 +49,16 @@ class PromptAnswerer:
     def __init__(self, pty, key):
         self.pty = pty
         self.key = key
-        self.output = ''
+        self._output = ''
         self.answered = False
         self._cursor_queries_answered = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run)
+
+    @property
+    def output(self):
+        """The pty output, without control sequences."""
+        return strip_csi(self._output)
 
     def __enter__(self):
         self._thread.start()
@@ -65,17 +70,17 @@ class PromptAnswerer:
 
     def _run(self):
         while not self._stop.is_set():
-            self.output += self.pty.read(timeout=0.05)
+            self._output += self.pty.read(timeout=0.05)
             # Searched in the whole output, so a query split between
             # reads is also answered.
-            while (self.output.count(CURSOR_POSITION_QUERY) >
+            while (self._output.count(CURSOR_POSITION_QUERY) >
                    self._cursor_queries_answered):
                 # Not answering this query is supported, but adds
                 # 500ms response wait time before the prompt is shown.
                 os.write(self.pty.parent, CURSOR_POSITION_REPORT)
                 self._cursor_queries_answered += 1
             # The choices are printed only once Drop accepts keys.
-            if '[a] allow' in strip_csi(self.output):
+            if '[a] allow' in self.output:
                 os.write(self.pty.parent, self.key)
                 self.answered = True
                 return

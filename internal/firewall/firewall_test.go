@@ -118,9 +118,9 @@ func (p *fakePrompter) Answer(key byte) {
 	p.answers <- key
 }
 
-func (p *fakePrompter) Ask(formatQuestion func(maxWidth int) []string, choices []pty.Choice) (pty.Choice, error) {
+func (p *fakePrompter) Ask(formatQuestion func(maxWidth int) []pty.Line, choices []pty.Choice) (pty.Choice, error) {
 	p.asked++
-	p.question = formatQuestion(80)
+	p.question = markup(formatQuestion(80))
 	if p.err != nil {
 		return pty.Choice{}, p.err
 	}
@@ -300,8 +300,8 @@ func TestFilterConnectionAsks(t *testing.T) {
 		{'D', Deny, "deny 192.0.2.1:443/tcp\n"},
 	}
 	wantQuestion := []string{
-		"Allow connections to 192.0.2.1 port 443/tcp?",
-		"  Address of: example.com",
+		"Allow connections to *192.0.2.1* port *443*/*tcp*?",
+		"  Address of: *example.com*",
 	}
 	for _, c := range cases {
 		p := newFakePrompter()

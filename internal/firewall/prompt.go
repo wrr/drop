@@ -16,6 +16,8 @@ package firewall
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -34,7 +36,15 @@ type prompter interface {
 	// Ask shows the question with given choices. The question lines are
 	// formatted by formatQuestion to fit within maxWidth. Returns the
 	// choice selected by the user.
-	Ask(formatQuestion func(maxWidth int) []string, choices []pty.Choice) (pty.Choice, error)
+	Ask(formatQuestion func(maxWidth int) []pty.Line, choices []pty.Choice) (pty.Choice, error)
+}
+
+func span(s string) pty.Span {
+	return pty.Span{Text: s}
+}
+
+func strongSpan(s string) pty.Span {
+	return pty.Span{Text: s, Strong: true}
 }
 
 // resolverQuestion returns the question lines for a DNS query domain,
@@ -42,53 +52,58 @@ type prompter interface {
 //
 // The fixed text is not shortened. On terminals too narrow for "Allow
 // connections to", the user is informed that the terminal is too small.
-func resolverQuestion(domain string, maxWidth int) []string {
-	line := "Allow connections to " + domain + "?"
-	if utf8.RuneCountInString(line) <= maxWidth {
-		return []string{line}
+func resolverQuestion(domain string, maxWidth int) []pty.Line {
+	line := pty.Line{span("Allow connections to "), strongSpan(domain), span("?")}
+	if line.Width() <= maxWidth {
+		return []pty.Line{line}
 	}
 	const indent = "  "
-	lines := []string{
-		"Allow connections to",
-		indent + shorten(domain, maxWidth-len(indent)-len("?")) + "?",
+	return []pty.Line{
+		{span("Allow connections to")},
+		{span(indent), strongSpan(shorten(domain, maxWidth-len(indent)-len("?"))), span("?")},
 	}
-	return lines
 }
 
 // connectionQuestion returns the question lines for a new connection
 // to the destination d.
 // domains, which resolved to d's address in the order given, are
 // shown as context, the most recently resolved first.
-func connectionQuestion(d destination, domains []string, maxWidth int) []string {
-	addr := d.addr.String()
-	details := ""
+func connectionQuestion(d destination, domains []string, maxWidth int) []pty.Line {
+	addr := strongSpan(d.addr.String())
+	var details pty.Line
 	if d.port != 0 {
-		details += fmt.Sprintf(" port %d", d.port)
+		details = append(details, span("port "), strongSpan(strconv.Itoa(d.port)))
 	}
 	if d.proto != "" {
-		details += "/" + d.proto
+		details = append(details, span("/"), strongSpan(d.proto))
 	}
 	const indent = "  "
-	lines := []string{fmt.Sprintf("Allow connections to %s%s?", addr, details)}
-	if utf8.RuneCountInString(lines[0]) > maxWidth {
-		lines = []string{
-			"Allow connections to",
-			indent + addr,
+	head := pty.Line{span("Allow connections to "), addr}
+	if len(details) > 0 {
+		head = slices.Concat(head, pty.Line{span(" ")}, details)
+	}
+	head = append(head, span("?"))
+	lines := []pty.Line{head}
+	if head.Width() > maxWidth {
+		lines = []pty.Line{
+			{span("Allow connections to")},
+			{span(indent), addr},
 		}
 		if len(details) > 0 {
-			lines = append(lines, indent+strings.TrimSpace(details))
+			lines = append(lines, slices.Concat(pty.Line{span(indent)}, details))
 		}
-		lines[len(lines)-1] += "?"
+		last := len(lines) - 1
+		lines[last] = append(lines[last], span("?"))
 	}
 	prefix := indent + "Address of: "
 	const maxDomains = 7
 	for i := 0; i < len(domains) && i < maxDomains; i++ {
-		item := domains[len(domains)-1-i]
+		d := domains[len(domains)-1-i]
+		item := strongSpan(shorten(d, maxWidth-len(prefix)))
 		if i == maxDomains-1 && len(domains) > maxDomains {
-			item = fmt.Sprintf("+%d more", len(domains)-i)
+			item = span(fmt.Sprintf("+%d more", len(domains)-i))
 		}
-		line := prefix + shorten(item, maxWidth-len(prefix))
-		lines = append(lines, line)
+		lines = append(lines, pty.Line{span(prefix), item})
 		prefix = strings.Repeat(" ", len(prefix))
 	}
 	return lines

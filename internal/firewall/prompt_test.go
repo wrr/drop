@@ -20,8 +20,27 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
+
+	"github.com/wrr/drop/internal/pty"
 )
+
+// markup returns the text of the question lines, with strong spans
+// marked as *text*.
+func markup(lines []pty.Line) []string {
+	var texts []string
+	for _, l := range lines {
+		var s strings.Builder
+		for _, span := range l {
+			if span.Strong {
+				s.WriteString("*" + span.Text + "*")
+			} else {
+				s.WriteString(span.Text)
+			}
+		}
+		texts = append(texts, s.String())
+	}
+	return texts
+}
 
 func TestShorten(t *testing.T) {
 	cases := []struct {
@@ -53,21 +72,21 @@ func TestResolverQuestion(t *testing.T) {
 		want   []string
 	}{
 		{"example.com", 40,
-			[]string{"Allow connections to example.com?"}},
+			[]string{"Allow connections to *example.com*?"}},
 		{"www.example.com", 30,
-			[]string{"Allow connections to", "  www.example.com?"}},
+			[]string{"Allow connections to", "  *www.example.com*?"}},
 		{long, 40,
-			[]string{"Allow connections to", "  [...]bbbbbbbbbbbbbbbb.c2.evil.example?"}},
+			[]string{"Allow connections to", "  *[...]bbbbbbbbbbbbbbbb.c2.evil.example*?"}},
 	}
 	for _, c := range cases {
-		got := resolverQuestion(c.domain, c.width)
-		if !slices.Equal(got, c.want) {
+		lines := resolverQuestion(c.domain, c.width)
+		if got := markup(lines); !slices.Equal(got, c.want) {
 			t.Errorf("resolverQuestion(%q, %d) = %q, want %q",
 				c.domain, c.width, got, c.want)
 		}
-		for _, line := range got {
-			if utf8.RuneCountInString(line) > c.width {
-				t.Errorf("line %q longer than %d", line, c.width)
+		for _, line := range lines {
+			if line.Width() > c.width {
+				t.Errorf("line %q longer than %d", line.Text(), c.width)
 			}
 		}
 	}
@@ -94,59 +113,59 @@ func TestConnectionQuestion(t *testing.T) {
 		want    []string
 	}{
 		{"one line", tcp, nil, 80,
-			[]string{"Allow connections to 192.0.2.1 port 443/tcp?"}},
+			[]string{"Allow connections to *192.0.2.1* port *443*/*tcp*?"}},
 		{"ipv6", destination{addr: netip.MustParseAddr("2001:db8::1"), port: 53, proto: "udp"}, nil, 80,
-			[]string{"Allow connections to 2001:db8::1 port 53/udp?"}},
+			[]string{"Allow connections to *2001:db8::1* port *53*/*udp*?"}},
 		{"no port", icmp, nil, 80,
-			[]string{"Allow connections to 192.0.2.1?"}},
+			[]string{"Allow connections to *192.0.2.1*?"}},
 		{"wrapped", tcp, nil, 30,
-			[]string{"Allow connections to", "  192.0.2.1", "  port 443/tcp?"}},
+			[]string{"Allow connections to", "  *192.0.2.1*", "  port *443*/*tcp*?"}},
 		{"wrapped no port", icmp, nil, 20,
-			[]string{"Allow connections to", "  192.0.2.1?"}},
+			[]string{"Allow connections to", "  *192.0.2.1*?"}},
 		{"most recent domain first", tcp, domains(2), 80,
 			[]string{
-				"Allow connections to 192.0.2.1 port 443/tcp?",
-				"  Address of: d1.example",
-				cont + "d0.example",
+				"Allow connections to *192.0.2.1* port *443*/*tcp*?",
+				"  Address of: *d1.example*",
+				cont + "*d0.example*",
 			}},
 		{"all 7 domains shown", icmp, domains(7), 80,
 			[]string{
-				"Allow connections to 192.0.2.1?",
-				"  Address of: d6.example",
-				cont + "d5.example",
-				cont + "d4.example",
-				cont + "d3.example",
-				cont + "d2.example",
-				cont + "d1.example",
-				cont + "d0.example",
+				"Allow connections to *192.0.2.1*?",
+				"  Address of: *d6.example*",
+				cont + "*d5.example*",
+				cont + "*d4.example*",
+				cont + "*d3.example*",
+				cont + "*d2.example*",
+				cont + "*d1.example*",
+				cont + "*d0.example*",
 			}},
 		{"more than 7 domains", icmp, domains(8), 80,
 			[]string{
-				"Allow connections to 192.0.2.1?",
-				"  Address of: d7.example",
-				cont + "d6.example",
-				cont + "d5.example",
-				cont + "d4.example",
-				cont + "d3.example",
-				cont + "d2.example",
+				"Allow connections to *192.0.2.1*?",
+				"  Address of: *d7.example*",
+				cont + "*d6.example*",
+				cont + "*d5.example*",
+				cont + "*d4.example*",
+				cont + "*d3.example*",
+				cont + "*d2.example*",
 				cont + "+2 more",
 			}},
 		{"long domain shortened", tcp, []string{"abcdefghijklmnopqrstuvwxyz.example"}, 30,
 			[]string{
 				"Allow connections to",
-				"  192.0.2.1",
-				"  port 443/tcp?",
-				"  Address of: [...]xyz.example",
+				"  *192.0.2.1*",
+				"  port *443*/*tcp*?",
+				"  Address of: *[...]xyz.example*",
 			}},
 	}
 	for _, c := range cases {
-		got := connectionQuestion(c.d, c.domains, c.width)
-		if !slices.Equal(got, c.want) {
+		lines := connectionQuestion(c.d, c.domains, c.width)
+		if got := markup(lines); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
-		for _, line := range got {
-			if utf8.RuneCountInString(line) > c.width {
-				t.Errorf("%s: line %q longer than %d", c.name, line, c.width)
+		for _, line := range lines {
+			if line.Width() > c.width {
+				t.Errorf("%s: line %q longer than %d", c.name, line.Text(), c.width)
 			}
 		}
 	}

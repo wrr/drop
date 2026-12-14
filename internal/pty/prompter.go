@@ -34,6 +34,30 @@ const (
 	selectionDelay = 200 * time.Millisecond
 )
 
+// Span is a part of a question line.
+type Span struct {
+	Text string
+	// If true the span text is emphasized, for example in bold.
+	Strong bool
+}
+
+// Line is a question line.
+type Line []Span
+
+// Text returns the line text without styles.
+func (l Line) Text() string {
+	var s strings.Builder
+	for _, span := range l {
+		s.WriteString(span.Text)
+	}
+	return s.String()
+}
+
+// Width returns the number of terminal columns the line takes.
+func (l Line) Width() int {
+	return visibleWidth(l.Text())
+}
+
 // Choice is one of the answers to a question.
 type Choice struct {
 	// Key the user presses, unique within the question.
@@ -59,11 +83,11 @@ func newPrompter(fwd *forwarder) *Prompter {
 // choices describing the possible answers. Returns the choice selected
 // by the user. Fails if the terminal size is not known.
 //
-// formatQuestion returns the question lines, each at most maxWidth
-// long. It is called for each draw, so the lines can be reformatted
-// when the terminal is resized. If the lines are longer, a "terminal
-// too small" message is shown instead.
-func (p *Prompter) Ask(formatQuestion func(maxWidth int) []string, choices []Choice) (Choice, error) {
+// formatQuestion returns the question lines, each with text at most
+// maxWidth long. It is called for each draw, so the lines can be
+// reformatted when the terminal is resized. If the lines are longer, a
+// "terminal too small" message is shown instead.
+func (p *Prompter) Ask(formatQuestion func(maxWidth int) []Line, choices []Choice) (Choice, error) {
 	if err := p.fwd.pause(); err != nil {
 		return Choice{}, err
 	}
@@ -114,7 +138,7 @@ func (p *Prompter) Ask(formatQuestion func(maxWidth int) []string, choices []Cho
 // needed to redraw or erase it.
 type dialog struct {
 	fwd            *forwarder
-	formatQuestion func(maxWidth int) []string
+	formatQuestion func(maxWidth int) []Line
 	showChoices    bool
 	choices        []Choice
 	selectedChoice int
@@ -126,7 +150,7 @@ type dialog struct {
 	scrolledRows int
 }
 
-func showDialog(fwd *forwarder, formatQuestion func(maxWidth int) []string, choices []Choice) (*dialog, error) {
+func showDialog(fwd *forwarder, formatQuestion func(maxWidth int) []Line, choices []Choice) (*dialog, error) {
 	rows, cols, err := fwd.winSize()
 	if err != nil {
 		return nil, err
@@ -202,16 +226,12 @@ func (d *dialog) refresh() error {
 // terminal size and sets the dialog geometry.
 func (d *dialog) layout(rows, cols int) string {
 	question := d.formatQuestion(max(cols-frameWidth, 0))
-	lines := make([]string, len(question))
-	for i, line := range question {
-		lines[i] = sanitize(line)
-	}
 	choiceLines := formatChoices(d.choices, d.selectedChoice)
 	if !d.showChoices {
 		// Do not show choices, but reserve space for them.
 		choiceLines = make([]string, len(choiceLines))
 	}
-	s, boxRows, fits := questionBox(lines, choiceLines, rows, cols)
+	s, boxRows, fits := questionBox(question, choiceLines, rows, cols)
 	if !fits {
 		s, boxRows = tooSmallBox(rows, cols)
 	}
@@ -244,13 +264,17 @@ func eraseRows(rowStart, rowEnd int) string {
 // questionBox returns the sequences that draw the question in a box
 // over the bottom lines of the terminal, and the number of the box
 // rows. Returns false if the box doesn't fit.
-func questionBox(lines, choiceLines []string, rows, cols int) (string, int, bool) {
+func questionBox(question []Line, choiceLines []string, rows, cols int) (string, int, bool) {
 	width := cols
 	innerWidth := width - frameWidth
-	if len(lines) == 0 {
-		lines = []string{""}
+	if len(question) == 0 {
+		question = []Line{{}}
 	}
-	cursorIdx := cursorLine(lines)
+	cursorIdx := cursorLine(question)
+	lines := make([]string, len(question))
+	for i, line := range question {
+		lines[i] = renderLine(line)
+	}
 	// An empty line between the question and the choices.
 	lines = slices.Concat(lines, []string{""}, choiceLines)
 	questionRows := 2 + len(lines)
@@ -280,16 +304,30 @@ func questionBox(lines, choiceLines []string, rows, cols int) (string, int, bool
 	return box.String(), questionRows, true
 }
 
+// renderLine returns the line text with control characters removed
+// and the sequences that style the strong spans.
+func renderLine(line Line) string {
+	var s strings.Builder
+	for _, span := range line {
+		text := sanitize(span.Text)
+		if span.Strong && text != "" {
+			text = bold + text + boldOff
+		}
+		s.WriteString(text)
+	}
+	return s.String()
+}
+
 // cursorLine returns the index of the line after which the cursor
 // should be put: the last line ending with "?", or the last line if
-// no line ends with "?". questionLines can't be empty.
-func cursorLine(questionLines []string) int {
-	for i := len(questionLines) - 1; i >= 0; i-- {
-		if strings.HasSuffix(questionLines[i], "?") {
+// no line ends with "?". question can't be empty.
+func cursorLine(question []Line) int {
+	for i := len(question) - 1; i >= 0; i-- {
+		if strings.HasSuffix(question[i].Text(), "?") {
 			return i
 		}
 	}
-	return len(questionLines) - 1
+	return len(question) - 1
 }
 
 // tooSmallBox returns the sequences that draw the terminal too small
@@ -306,8 +344,9 @@ func tooSmallBox(rows, cols int) (string, int) {
 func formatChoices(choices []Choice, selectedChoice int) []string {
 	labels := make([]string, len(choices))
 	for i, c := range choices {
-		key := bold + accentColor + string(c.Key) + defaultColor + boldOff
-		labels[i] = "[" + key + "] " + c.Label
+		key := accentColor + "[" + defaultColor + bold + string(c.Key) + boldOff +
+			accentColor + "]" + defaultColor
+		labels[i] = key + " " + c.Label
 		if i == selectedChoice {
 			labels[i] = reverseVideo + labels[i] + reverseVideoOff
 		}

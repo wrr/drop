@@ -34,6 +34,7 @@ import (
 	"github.com/wrr/drop/internal/config"
 	"github.com/wrr/drop/internal/dns"
 	"github.com/wrr/drop/internal/netns"
+	"github.com/wrr/drop/internal/pty"
 )
 
 const queueNum = 0
@@ -222,7 +223,7 @@ func (f *Firewall) filterDomain(domain string, actionLog *actionLogger) Action {
 	// for the lock.
 	action = f.rules.ResolverAction(domain)
 	if action == Ask {
-		formatQuestion := func(maxWidth int) []string {
+		formatQuestion := func(maxWidth int) []pty.Line {
 			return resolverQuestion(domain, maxWidth)
 		}
 		action = f.ask(destination{domain: domain}, formatQuestion, actionLog)
@@ -329,7 +330,7 @@ func (f *Firewall) filterConnection(dst destination, actionLog *actionLogger) Ac
 		// waiting for the lock.
 		action = f.rules.connectionAction(dst)
 		if action == Ask {
-			formatQuestion := func(maxWidth int) []string {
+			formatQuestion := func(maxWidth int) []pty.Line {
 				return connectionQuestion(dst, domains, maxWidth)
 			}
 			action = f.ask(dst, formatQuestion, actionLog)
@@ -338,7 +339,7 @@ func (f *Firewall) filterConnection(dst destination, actionLog *actionLogger) Ac
 	return action
 }
 
-func (f *Firewall) ask(dst destination, formatQuestion func(maxWidth int) []string, actionLog *actionLogger) Action {
+func (f *Firewall) ask(dst destination, formatQuestion func(maxWidth int) []pty.Line, actionLog *actionLogger) Action {
 	if f.prompter == nil {
 		actionLog.setReason("ask fallback: prompts unavailable")
 		return f.askFallback

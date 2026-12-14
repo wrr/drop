@@ -85,19 +85,29 @@ func TestVisibleWidth(t *testing.T) {
 	}
 }
 
+func plainLines(texts ...string) []Line {
+	var lines []Line
+	for _, s := range texts {
+		lines = append(lines, Line{{Text: s}})
+	}
+	return lines
+}
+
 func TestCursorLine(t *testing.T) {
 	cases := []struct {
-		questionLines []string
-		want          int
+		question []Line
+		want     int
 	}{
-		{[]string{""}, 0},
-		{[]string{"first", "second?", "thi?rd"}, 1},
-		{[]string{"first?", "second?", "thi?rd"}, 1},
-		{[]string{"first", "second", "thi?rd"}, 2},
+		{plainLines(""), 0},
+		{plainLines("first", "second?", "thi?rd"), 1},
+		{plainLines("first?", "second?", "thi?rd"), 1},
+		{plainLines("first", "second", "thi?rd"), 2},
+		// "?" in its own span, after a strong span.
+		{[]Line{{{Text: "Allow "}, {Text: "a.com", Strong: true}, {Text: "?"}}, {{Text: "next"}}}, 0},
 	}
 	for _, c := range cases {
-		if got := cursorLine(c.questionLines); got != c.want {
-			t.Errorf("cursorLine(%q) = %d, want %d", c.questionLines, got, c.want)
+		if got := cursorLine(c.question); got != c.want {
+			t.Errorf("cursorLine(%+v) = %d, want %d", c.question, got, c.want)
 		}
 	}
 }
@@ -133,7 +143,8 @@ func TestFormatChoices(t *testing.T) {
 		return reverseVideo + label + reverseVideoOff
 	}
 	key := func(k string) string {
-		return "[" + bold + accentColor + k + defaultColor + boldOff + "] "
+		return accentColor + "[" + defaultColor + bold + k + boldOff +
+			accentColor + "]" + defaultColor + " "
 	}
 	allow := key("a") + "allow"
 	deny := key("d") + "deny"
@@ -173,7 +184,7 @@ func TestFormatChoices(t *testing.T) {
 }
 
 func TestQuestionBoxFits(t *testing.T) {
-	lines := []string{"Allow example.com?"}
+	lines := plainLines("Allow example.com?")
 	choiceLines := []string{"[a]llow"}
 	// 18 columns of text plus the frame, 2 lines plus the empty line
 	// between them, plus the top and bottom border.
@@ -198,7 +209,7 @@ func TestQuestionBoxFits(t *testing.T) {
 }
 
 func TestQuestionBoxHighlightedChoice(t *testing.T) {
-	lines := []string{"Allow example.com?"}
+	lines := plainLines("Allow example.com?")
 	choiceLines := []string{reverseVideo + "[a]llow" + reverseVideoOff}
 	// The same size as the smallest fitting box in TestQuestionBoxFits,
 	// the highlight takes no columns.
@@ -214,7 +225,7 @@ func TestQuestionBoxHighlightedChoice(t *testing.T) {
 }
 
 func TestQuestionBoxFrameColor(t *testing.T) {
-	lines := []string{"Allow example.com?"}
+	lines := plainLines("Allow example.com?")
 	box, _, fits := questionBox(lines, []string{"[a]llow"}, 5, 22)
 	if !fits {
 		t.Fatal("box doesn't fit")
@@ -234,9 +245,47 @@ func TestQuestionBoxFrameColor(t *testing.T) {
 	}
 }
 
+func TestRenderLine(t *testing.T) {
+	cases := []struct {
+		line Line
+		want string
+	}{
+		{Line{}, ""},
+		{Line{{Text: "Allow "}, {Text: "a.com", Strong: true}, {Text: "?"}},
+			"Allow " + bold + "a.com" + boldOff + "?"},
+		// Control characters are removed from all spans.
+		{Line{{Text: "a\x1b[2Jb"}, {Text: "c\x07d", Strong: true}},
+			"a[2Jb" + bold + "cd" + boldOff},
+		// A strong span that is empty after sanitizing is not styled.
+		{Line{{Text: "\x1b", Strong: true}}, ""},
+	}
+	for _, c := range cases {
+		if got := renderLine(c.line); got != c.want {
+			t.Errorf("renderLine(%+v) = %q, want %q", c.line, got, c.want)
+		}
+	}
+}
+
+func TestQuestionBoxCursorAfterQuestion(t *testing.T) {
+	question := []Line{
+		{{Text: "Allow connections to "}, {Text: "a.com", Strong: true}, {Text: "?"}},
+		{{Text: "  Address of: "}, {Text: "b.com", Strong: true}},
+	}
+	box, boxRows, fits := questionBox(question, []string{"[y] yes"}, 10, 40)
+	if !fits {
+		t.Fatal("box doesn't fit")
+	}
+	// The question is in the first row below the top border, the
+	// cursor after "?" and the left frame.
+	top := 10 - boxRows
+	if want := moveTo(top+1, 2+len("Allow connections to a.com?")); !strings.HasSuffix(box, want) {
+		t.Errorf("box %q doesn't end with the cursor move %q", box, want)
+	}
+}
+
 func TestLayoutHidesChoices(t *testing.T) {
 	d := &dialog{
-		formatQuestion: func(int) []string { return []string{"Allow?"} },
+		formatQuestion: func(int) []Line { return plainLines("Allow?") },
 		choices:        []Choice{{Key: 'y', Label: "yes"}},
 		selectedChoice: -1,
 	}
@@ -244,10 +293,10 @@ func TestLayoutHidesChoices(t *testing.T) {
 	hiddenRows := d.boxRows
 	d.showChoices = true
 	shown := d.layout(10, 40)
-	if strings.Contains(hidden, "] yes") {
+	if strings.Contains(hidden, " yes") {
 		t.Error("choices shown before the input discard ended")
 	}
-	if !strings.Contains(shown, "] yes") {
+	if !strings.Contains(shown, " yes") {
 		t.Error("choices not shown")
 	}
 	// Showing the choices must not resize the box.
@@ -305,8 +354,8 @@ func TestAskRedrawsOnResize(t *testing.T) {
 	}
 	done := make(chan result)
 	go func() {
-		formatQuestion := func(maxWidth int) []string {
-			return []string{fmt.Sprintf("width %d", maxWidth)}
+		formatQuestion := func(maxWidth int) []Line {
+			return plainLines(fmt.Sprintf("width %d", maxWidth))
 		}
 		choice, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "yes"}})
 		done <- result{choice, err}
@@ -342,7 +391,7 @@ func TestAskScrollsContentForDialog(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		formatQuestion := func(int) []string { return []string{"Allow?"} }
+		formatQuestion := func(int) []Line { return plainLines("Allow?") }
 		_, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "yes"}})
 		done <- err
 	}()
