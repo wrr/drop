@@ -84,6 +84,31 @@ func TestWriteBase(t *testing.T) {
 	expectEmptyList(t, "tcp_host_ports", net.TCPHostPorts)
 	expectEmptyList(t, "udp_published_ports", net.UDPPublishedPorts)
 	expectEmptyList(t, "udp_host_ports", net.UDPHostPorts)
+
+	fw := net.Firewall
+	if fw == nil {
+		t.Fatalf("Expected net.firewall to be set")
+	}
+	if fw.Enabled != ToggleOn {
+		t.Errorf("Expected firewall enabled, got %v", fw.Enabled)
+	}
+	if fw.Log != ToggleOn {
+		t.Errorf("Expected firewall log enabled, got %v", fw.Log)
+	}
+	if fw.DefaultAction != "ask" {
+		t.Errorf("Expected default_action 'ask', got %q", fw.DefaultAction)
+	}
+	if fw.AskFallback != "deny" {
+		t.Errorf("Expected ask_fallback 'deny', got %q", fw.AskFallback)
+	}
+	expectedRuleFiles := []string{filepath.Join(tempDir, "localnet_ask.rules")}
+	if !slices.Equal(fw.RuleFiles, expectedRuleFiles) {
+		t.Errorf("Expected rule_files %v, got %v", expectedRuleFiles, fw.RuleFiles)
+	}
+	expectEmptyList(t, "rules", fw.Rules)
+	if fw.SavedRuleFile != "" {
+		t.Errorf("Expected saved_rule_file unset, got %q", fw.SavedRuleFile)
+	}
 }
 
 func TestWriteDefaultForEnv(t *testing.T) {

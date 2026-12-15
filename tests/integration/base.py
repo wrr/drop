@@ -61,6 +61,8 @@ class FirewallConfig:
                 lines.append(f'{key} = {json.dumps(value)}')
         return lines
 
+firewall_disabled = FirewallConfig(enabled=False)
+
 class Config:
     def __init__(self, *,
                  mounts: List[str] = None,
@@ -71,7 +73,7 @@ class Config:
                  tcp_host_ports: List[str] = None,
                  udp_published_ports: List[str] = None,
                  udp_host_ports: List[str] = None,
-                 firewall: FirewallConfig = None):
+                 firewall: FirewallConfig = firewall_disabled):
         self.mounts = mounts or []
         # Always expose the directory where test coverage data is
         # stored, to ensure all tests can write coverage data.

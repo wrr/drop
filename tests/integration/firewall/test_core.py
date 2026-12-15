@@ -20,11 +20,22 @@ from firewall.base import (Config, FirewallConfig, FirewallTestBase,
 class TestFirewallCore(FirewallTestBase):
     nft_error = 'Operation not permitted'
 
-    def test_allowed_with_no_firewall(self):
+    def test_env_config_enables_firewall(self):
+        # When base config saved by tests has no firewall section, the
+        # generated environment-specific config should enable the
+        # firewall.
         self.drop_init()
         # Unlike with TestNet.test_forwarding_from_host, TEST_IP is an
         # external address, accessible to the sandbox without port
         # forwarding configured.
+        self.assert_echo_denied()
+        self.assert_echo_denied(proto='udp')
+
+    def test_allowed_with_no_firewall_section(self):
+        # Compatibility with configs created before the firewall was
+        # added: no [net.firewall] section means no firewall.
+        self.drop_init()
+        write('extends = "./base.toml"\n', self.env_config_path())
         self.assert_echo_allowed(expect_logs=False)
         self.assert_echo_allowed(proto='udp', expect_logs=False)
 

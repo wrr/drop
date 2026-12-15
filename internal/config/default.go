@@ -203,11 +203,11 @@ set_vars = [
 # "off"      - programs in the sandbox cannot access remote or local
 #              network services. Ports opened by the programs are not
 #              accessible from the host.
-# "isolated" - programs in the sandbox can access remote services.
-#              Port mapping settings below determine which services
-#              running in the sandbox can be accessed from the host and
-#              which services running on the host can be accessed from
-#              the sandbox.
+# "isolated" - programs in the sandbox can access remote services
+#              allowed by the firewall. Port mapping settings below
+#              determine which services running in the sandbox can be
+#              accessed from the host and which services running on
+#              the host can be accessed from the sandbox.
 mode = "isolated"
 
 # TCP ports published from the sandbox.
@@ -246,6 +246,45 @@ udp_published_ports = []
 tcp_host_ports = []
 # Localhost UDP ports open on the host that the sandbox can access.
 udp_host_ports = []
+
+[net.firewall]
+# Firewall for outgoing connections and DNS queries, used when
+# net.mode is "isolated".
+
+# Set to false to disable the firewall.
+enabled = true
+
+# Log DNS queries and connection attempts to log/firewall.log in the
+# environment's directory.
+log = true
+
+# Action when no firewall rule matches:
+# "allow" - allow the traffic.
+# "deny"  - block the traffic.
+# "ask"   - prompt the user.
+default_action = "ask"
+
+# Action used instead of "ask" when the prompt cannot be shown (no
+# terminal): "allow" or "deny".
+ask_fallback = "deny"
+
+# Files with firewall rules.
+# Drop creates two preset rule files that can be listed here:
+# localnet_ask.rules and localnet_deny.rules.
+rule_files = ["localnet_ask.rules"]
+
+# Inline rules, in the same format as in rule files:
+# ACTION DOMAIN | ACTION IP[/PREFIX][:PORTS][/PROTO].
+# IPv6 addresses need brackets, like [fd00::1]. Examples:
+# "allow example.com"
+# "deny 192.0.2.0/24"
+# "allow 192.0.2.1:443,8443/tcp"
+rules = []
+
+# File where "always allow" and "always deny" decisions are
+# saved. Used as a rule file automatically (no need to list it in
+# rule_files). If empty or not set, {env_id}.env.rules is used.
+saved_rule_file = ""
 `, mountEntriesToToml(mounts))
 
 	if err := osutil.MkdirAll(filepath.Dir(path)); err != nil {
@@ -272,10 +311,10 @@ func WriteDefaultForEnv(path string, noCwd bool, homeDir, cwd string) error {
 # Drop sandbox environment-specific configuration file.
 #######################################################
 
-# Use all the settings from the base.toml file. All the list settings
-# set in this file are appended to the settings from the base.toml.
-# The runtime and net.mode, if set in this file, override the
-# settings from the base.toml.
+# Use all the settings from the base.toml file. List settings set in
+# this file are appended to the lists from base.toml. Single-value
+# settings (such as runtime or net.mode) set in this file override the
+# values from base.toml.
 extends = "./base.toml"
 
 # Add any settings that apply to this environment only:
@@ -296,6 +335,16 @@ tcp_published_ports = []
 udp_published_ports = []
 tcp_host_ports = []
 udp_host_ports = []
+
+[net.firewall]
+# Uncomment to disable the firewall for this environment:
+# enabled = false
+
+# Uncomment to block all traffic not allowed by the rules:
+# default_action = "deny"
+
+rule_files = []
+rules = []
 `, mountEntriesToToml(mounts))
 
 	if err := osutil.MkdirAll(filepath.Dir(path)); err != nil {
