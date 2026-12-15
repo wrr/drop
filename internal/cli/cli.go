@@ -77,7 +77,6 @@ the TOML config file of the created environment.
 				Name:  "run",
 				Usage: "Run a command in a Drop environment",
 				Description: `If -e is not given, env-id is derived from the current working directory.
-If -c is not given, the config file is ENV_ID.toml in the Drop config directory.
 The -m, -t, -T, -u, -U options are appended to options from the TOML config file.`,
 				ArgsUsage:    "[command...]",
 				StopOnNthArg: intPtr(1),
@@ -88,12 +87,6 @@ The -m, -t, -T, -u, -U options are appended to options from the TOML config file
 						Usage:       "Environment ID",
 						Value:       defaultEnvId,
 						Destination: &flags.EnvId,
-					},
-					&cli.StringFlag{
-						Name:        "config",
-						Aliases:     []string{"c"},
-						Usage:       "Path to TOML config file",
-						Destination: &flags.ConfigPath,
 					},
 					&cli.BoolFlag{
 						Name:        "root",

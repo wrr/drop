@@ -31,7 +31,6 @@ import (
 type runFlags struct {
 	EnvId       string
 	Runtime     string
-	ConfigPath  string
 	NetworkMode string
 
 	Mounts []string
@@ -49,16 +48,10 @@ type runFlags struct {
 // run prepares SandboxArgs using command line parameters and TOML
 // config and starts Drop main process.
 func run(flags *runFlags, homeDir, dropHome string) error {
-	var configPath string
 	if !osutil.CanStat(jailfs.EnvPath(dropHome, flags.EnvId)) {
 		return fmt.Errorf("environment %q doesn't exist, run 'drop init %v' to create it", flags.EnvId, flags.EnvId)
 	}
-	if flags.ConfigPath == "" {
-		configPath = jailfs.EnvConfigPath(homeDir, flags.EnvId)
-	} else {
-		configPath = flags.ConfigPath
-	}
-
+	configPath := jailfs.EnvConfigPath(homeDir, flags.EnvId)
 	cfg, err := config.Read(configPath, homeDir)
 	if err != nil {
 		return err
