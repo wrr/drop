@@ -85,13 +85,6 @@ class FirewallTestBase(TestBase):
                                 text=True, check=False)
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip())
-        # TODO: remove when the feature flag is removed
-        os.environ['DROP_INPROGRESS_FIREWALL'] = '1'
-
-    @classmethod
-    def tearDownClass(cls):
-        os.environ.pop('DROP_INPROGRESS_FIREWALL', None)
-        super().tearDownClass()
 
     def setUp(self):
         super().setUp()

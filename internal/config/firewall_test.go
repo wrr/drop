@@ -16,20 +16,6 @@ package config
 
 import "testing"
 
-func TestFirewallNotParsedWithoutEnvVar(t *testing.T) {
-	t.Setenv(firewallFeatureFlag, "")
-	files := map[string]string{
-		"/config/env.toml": `
-[net.firewall]
-default_action = "deny"
-`,
-	}
-	_, err := readConfig("/config/env.toml", files)
-	if err := checkError("unrecognized key: net.firewall", err); err != nil {
-		t.Error(err)
-	}
-}
-
 func TestFirewall(t *testing.T) {
 	tests := []struct {
 		name              string
@@ -284,7 +270,6 @@ default = "ask"
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			t.Setenv(firewallFeatureFlag, "1")
 			cfg, err := readConfig("/config/env.toml", test.files)
 			if err := checkError(test.error, err); err != nil {
 				t.Fatal(err)

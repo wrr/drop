@@ -301,9 +301,6 @@ func (r *reader) parse(configStr string, configDir string) (*Config, error) {
 		return nil, fmt.Errorf("unrecognized key: %s", undecoded[0].String())
 	}
 	if fw := cfg.Net.Firewall; fw != nil {
-		if !firewallFeatureFlagOn() {
-			return nil, fmt.Errorf("unrecognized key: net.firewall")
-		}
 		if err := firewallPathsToAbs(fw, configDir, r.homeDir); err != nil {
 			return nil, err
 		}

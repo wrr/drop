@@ -16,17 +16,8 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"slices"
 )
-
-// A feature flag that toggles in-progress, partially implemented
-// firewall availability.
-const firewallFeatureFlag string = "DROP_INPROGRESS_FIREWALL"
-
-func firewallFeatureFlagOn() bool {
-	return os.Getenv(firewallFeatureFlag) != ""
-}
 
 // Firewall configures filtering of outgoing connections in the
 // isolated network mode.
