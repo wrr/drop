@@ -16,6 +16,24 @@ unexpected outgoing connections can reveal malicious code, which
 often contacts an attacker-controlled server to receive commands or
 upload the user's data.
 
+With the firewall enabled, Drop starts a DNS server which listens for
+DNS queries in the sandbox network namespace, but as part of the Drop
+process, runs in the host process namespace, so it is well isolated
+from the sandbox. The DNS server ensures only queries for allowed
+domains reach the actual DNS server.
+
+The firewall also uses the Netfilter machinery to make filtering
+decisions when new connection attempts are made. This logic also runs
+within the host process namespace, so it is isolated from sandboxed
+processes.
+
+Because all of this happens in the sandbox network namespace, the
+firewall doesn't require root and its Netfilter rules apply only
+within the sandbox. If the host has its own filtering rules, they are
+of course still applied on top of Drop rules.
+
+{{< include "images/drop-firewall.svg" >}}
+
 ## Rules
 
 Firewall rules determine the action to perform with the outgoing
@@ -47,11 +65,9 @@ deny evil.com
 A rule doesn't match subdomains: `allow example.com` doesn't allow
 `www.example.com`.
 
-The firewall acts as a DNS server for the sandbox and forwards only
-allowed DNS queries to the host's configured DNS server. Denied
-queries result in `NXDOMAIN` response and do not reach the
-internet. This prevents DNS exfiltration, as long as the firewall
-doesn't allow connections to other DNS servers.
+Queries for denied domains result in an `NXDOMAIN` response and do not
+reach the internet. This prevents DNS exfiltration, as long as the
+firewall doesn't allow connections to other DNS servers.
 
 If a domain is allowed, the firewall allows subsequent connections to
 all IP addresses of the domain with all protocols and ports, unless
@@ -59,9 +75,8 @@ there are IP address rules that match these subsequent connections.
 
 ### IP address rules
 
-IP address rules are handled when a connection is established, using
-the Linux netfilter machinery. The rules have the following
-form:
+IP address rules are handled when a connection is established. The
+rules have the following form:
 
 ```
 <ask|deny|allow> <IP address or IP address range>[:port1,port2,...][/proto]
