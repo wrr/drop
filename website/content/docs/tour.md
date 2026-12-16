@@ -92,7 +92,7 @@ ls: cannot access '/home/alice/.local/bin/claude': No such file or directory
 Each Drop environment gets its own writable home dir, so the files
 created in the Drop environment home dir are not available and do not
 pollute the original home. Drop home dirs are stored in
-`~/.local/share/drop/envs/<id>/home`. The `claude` file is indeed
+`~/.local/share/drop/envs/<env-id>/home`. The `claude` file is indeed
 there:
 
 ```

@@ -120,7 +120,7 @@ See also the [Running](https://droprun.sh/docs/running/) doc.
 By default Drop config files are stored in `~/.config/drop`. Most of
 the settings should be placed in `base.toml`, which is shared by
 all Drop environments. In addition, each environment has its own
-`<envid>.toml`.
+`<env-id>.toml`.
 
 Review the generated `~/.config/drop/base.toml` and make sure no files
 containing secrets are exposed.

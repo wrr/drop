@@ -283,7 +283,7 @@ rules = []
 
 # File where "always allow" and "always deny" decisions are
 # saved. Used as a rule file automatically (no need to list it in
-# rule_files). If empty or not set, {env_id}.env.rules is used.
+# rule_files). If empty or not set, <env-id>.env.rules is used.
 saved_rule_file = ""
 `, mountEntriesToToml(mounts))
 
