@@ -259,9 +259,9 @@ enabled = true
 log = true
 
 # Action when no firewall rule matches:
-# "allow" - allow the traffic.
-# "deny"  - block the traffic.
 # "ask"   - prompt the user.
+# "deny"  - deny the connection or the DNS query.
+# "allow" - allow the connection or the DNS query.
 default_action = "ask"
 
 # Action used instead of "ask" when the prompt cannot be shown (no

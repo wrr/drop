@@ -2,7 +2,7 @@
 title: "Tour: sandboxing Claude Code"
 linkTitle: "Tour: sandboxing Claude"
 description: "A walkthrough of installing and running Claude Code in the Drop sandbox, with an isolated home dir, read-only dotfiles and secrets like ~/.ssh hidden."
-weight: 7
+weight: 8
 ---
 
 This tour demonstrates key characteristics of Drop. We will install

@@ -1,7 +1,7 @@
 ---
 title: Firewall
 description: ""
-weight: 8
+weight: 5
 draft: true
 ---
 
@@ -17,10 +17,9 @@ often contacts an attacker-controlled server to receive commands or
 upload the user's data.
 
 With the firewall enabled, Drop starts a DNS server which listens for
-DNS queries in the sandbox network namespace, but as part of the Drop
-process, runs in the host process namespace, so it is well isolated
-from the sandbox. The DNS server ensures only queries for allowed
-domains reach the actual DNS server.
+DNS queries in the sandbox network namespace, but runs in the host
+process namespace, so it is well isolated from the sandbox. The server
+ensures only queries for allowed domains reach the actual DNS server.
 
 The firewall also uses the Netfilter machinery to make filtering
 decisions when new connection attempts are made. This logic also runs
@@ -34,14 +33,28 @@ of course still applied on top of Drop rules.
 
 {{< include "images/drop-firewall.svg" >}}
 
+## Interactive prompt
+
+The firewall `ask` action displays an interactive prompt with the
+details of a DNS query or a connection. The user can choose:
+
+- `allow` or `deny` - the decision applies to the rest of the
+  current Drop run, but is not saved for future runs.
+- `always allow` or `always deny` - the decision is appended as a
+  firewall rule to [`saved_rule_file`](#saved_rule_file) and applies
+  to the current and future Drop runs.
+
+`saved_rule_file` can be edited at any time to inspect and remove
+saved rules.
+
 ## Rules
 
 Firewall rules determine the action to perform with the outgoing
 traffic. The supported actions are:
 
-- `ask` - displays an interactive prompt asking the user for a decision.
-- `deny` - denies the traffic.
-- `allow` - allows the traffic.
+- `ask` - display the interactive prompt.
+- `deny` - deny the connection or the DNS query.
+- `allow` - allow the connection or the DNS query.
 
 The firewall supports domain rules and IP address rules.
 
@@ -119,8 +132,8 @@ most specific one is used:
 
 First, the range is checked:
 
-* Rules with more specific IP address range win over the rules with
-  broader IP address range.
+* Rules with a more specific IP address range win over the rules with
+  broader IP address ranges.
 
 If after the range check still multiple rules match, port is checked:
 
@@ -163,9 +176,9 @@ them, add a rule with your network's prefix (see `ip addr`).
 
 ### Shared IP addresses
 
-An IP address can be shared by many domains. A lookup for allowed
-domain will allow subsequent request to the returned IP address, even if
-this address is also used by a denied domain.
+An IP address can be shared by many domains. A lookup for an allowed
+domain will allow subsequent connections to the returned IP address,
+even if this address is also used by a denied domain.
 
 For example, say a DNS lookup for an allowed domain
 `example.com` returns an IP address `203.0.113.23` which is an address
@@ -182,15 +195,15 @@ examine content of HTTP requests.
 
 Enables the firewall and groups all the firewall settings. The
 firewall is not used if `net.mode` is set to `"off"`, because in this
-mode mode the sandbox has no network access.
+mode the sandbox has no network access.
 
 #### `default_action`
 
 An action to take if no rule matches the traffic.
 
-- `default_action = "ask"` (default) - display an interactive prompt to the user
-- `default_action = "deny"` - deny a connection or a DNS query
-- `default_action = "allow"` - allow a connection or a DNS query
+- `default_action = "ask"` (default) - display the interactive prompt.
+- `default_action = "deny"` - deny the connection or the DNS query.
+- `default_action = "allow"` - allow the connection or the DNS query.
 
 #### `ask_fallback`
 
@@ -230,22 +243,3 @@ is at `~/.local/share/drop/envs/<env-id>/log/firewall.log`.
 #### `enabled`
 
 `enabled = false` disables the firewall.
-
-## Interactive prompt
-
-The firewall 'ask' action displays an interactive prompt with the
-details of a DNS query or a connection. The user can choose:
-
-- `[a]llow` or `[d]eny` - the decision applies to the rest of the
-  current Drop run, but is not saved for future runs.
-- `[A]llow always` or `[D]eny always` - the decision is appended as a
-  firewall rule to `saved_rule_file` and applies to the current and
-  future Drop runs.
-
-If 'saved_rule_file' is not specified, prompt answers are stored in
-`<env-id>.env.rules`. This file is also the only rule file removed
-automatically when Drop environment is removed.
-`saved_rule_file` can be edited at any time to inspect and remove
-saved rules.
-
-

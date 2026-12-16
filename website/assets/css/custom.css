@@ -106,3 +106,15 @@ main#content h1 {
 .hextra-card > div {
   margin-top: 0;
 }
+
+/* Marks the firewall docs as new in the sidebar. */
+.hextra-sidebar-item a[href$="/docs/firewall/"] > span::after {
+  content: " (new)";
+  font-size: 0.75em;
+  font-weight: 600;
+  color: hsl(var(--primary-hue) 90% 48%);
+}
+
+.dark .hextra-sidebar-item a[href$="/docs/firewall/"] > span::after {
+  color: hsl(var(--primary-hue) 90% 70%);
+}
