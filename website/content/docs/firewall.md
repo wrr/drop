@@ -128,6 +128,24 @@ If no IP address rule matches the connection, but the IP address
 belongs to a domain that was allowed during a DNS lookup, the
 connection is allowed. Otherwise the `default_action` is used.
 
+### Presets
+
+Drop creates two preset rule files in the config directory, which can
+be listed in `rule_files`:
+
+- `localnet_ask.rules` - asks before connecting to local network
+  addresses (used by the default `base.toml`).
+- `localnet_deny.rules` - denies connections to local network
+   addresses.
+
+The presets cover private IPv4 and IPv6 ranges, link-local and
+multicast addresses. Because IP address rules take priority over
+domain rules, the presets also apply when an allowed domain resolves
+to a local address, which mitigates DNS rebinding.
+
+Public addresses of your network aren't covered. To include
+them, add a rule with your network's prefix (see `ip addr`).
+
 ### Shared IP addresses
 
 An IP address can be shared by many domains. A lookup for allowed
@@ -208,4 +226,11 @@ details of a DNS query or a connection. The user can choose:
 - `[A]llow always` or `[D]eny always` - the decision is appended as a
   firewall rule to `saved_rule_file` and applies to the current and
   future Drop runs.
+
+If 'saved_rule_file' is not specified, prompt answers are stored in
+`<env-id>.env.rules`. This file is also the only rule file removed
+automatically when Drop environment is removed.
+`saved_rule_file` can be edited at any time to inspect and remove
+saved rules.
+
 
