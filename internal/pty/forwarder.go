@@ -37,6 +37,9 @@ const (
 	// How many single key presses a paused forwarder will capture
 	// reliably.
 	maxCapturedKeys = 16
+	// How long stop waits for the sandbox output that is still in the
+	// PTY to be written to the terminal.
+	outputDrainTimeout = time.Second
 	// Some terminals do not reply to the cursor position query.
 	cursorQueryTimeout = 500 * time.Millisecond
 )
@@ -70,7 +73,14 @@ type forwarder struct {
 	// Nil if the process input is not a terminal.
 	hostInput *os.File
 
-	stopped chan struct{}
+	// Closed when stop is called.
+	stopStarted chan struct{}
+	// Closed when stop returns.
+	stopDone chan struct{}
+	// Closed when forwardOutput returns.
+	forwardOutputDone chan struct{}
+	// How long stop waits for the remaining output to be forwarded.
+	outputDrainTimeout time.Duration
 	// How long cursorRow waits for the reply.
 	cursorQueryTimeout time.Duration
 	// How long the input is discarded after pause and after each
@@ -101,7 +111,10 @@ func newForwarder(sandboxPty, hostOutput, hostInput *os.File, resized <-chan os.
 		sandboxPty:         sandboxPty,
 		hostOutput:         hostOutput,
 		hostInput:          hostInput,
-		stopped:            make(chan struct{}),
+		stopStarted:        make(chan struct{}),
+		stopDone:           make(chan struct{}),
+		forwardOutputDone:  make(chan struct{}),
+		outputDrainTimeout: outputDrainTimeout,
 		paused:             make(chan struct{}),
 		cursorQueryTimeout: cursorQueryTimeout,
 		pausedInputDiscard: pausedInputDiscard,
@@ -119,12 +132,24 @@ func newForwarder(sandboxPty, hostOutput, hostInput *os.File, resized <-chan os.
 	return fwd, nil
 }
 
-// stop permanently stops the forwarder. The forwarding goroutines
-// aren't interrupted: they return after their next read, or when Drop
-// exits.
+// stop permanently stops the forwarder. Should be called after the
+// sandboxed processes exit. The output they wrote, but which wasn't
+// forwarded yet, is written to the terminal first: a prompt that
+// paused the forwarder fails and resumes it, and the remaining output
+// is forwarded.
+// The input goroutine isn't interrupted: it returns after its next
+// read, or when Drop exits.
 func (f *forwarder) stop() {
+	close(f.stopStarted)
+	select {
+	case <-f.forwardOutputDone:
+	case <-time.After(f.outputDrainTimeout):
+		// Some process still holds the PTY open (possible only if the
+		// descriptor was somehow passed outside of the sandbox), or the
+		// terminal doesn't accept the output.
+	}
 	f.sandboxPty.Close()
-	close(f.stopped)
+	close(f.stopDone)
 }
 
 // forwardInput copies the user input from the host terminal to the
@@ -228,6 +253,7 @@ func (f *forwarder) routeInput(input []byte) bool {
 // terminal. When the forwarder is paused it stops reading the PTY,
 // so the sandboxed process eventually blocks on write.
 func (f *forwarder) forwardOutput() {
+	defer close(f.forwardOutputDone)
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := f.sandboxPty.Read(buf)
@@ -252,7 +278,7 @@ func (f *forwarder) forwardResizes(resized <-chan os.Signal) {
 			// Ignore errors
 			f.copyWindowSize()
 			f.notifyPausedResize()
-		case <-f.stopped:
+		case <-f.stopStarted:
 			return
 		}
 	}
@@ -285,11 +311,12 @@ func (f *forwarder) writeOutput(output []byte) error {
 	}
 	resumed := f.resumed
 	f.mu.Unlock()
+
 	select {
 	case <-resumed:
 		// Check if not paused again and only then write
 		return f.writeOutput(output)
-	case <-f.stopped:
+	case <-f.stopDone:
 		return errors.New("forwarder stopped")
 	}
 }
@@ -308,6 +335,12 @@ func (f *forwarder) pause() error {
 	defer f.mu.Unlock()
 	if f.isPaused() {
 		return errors.New("forwarding already paused")
+	}
+	select {
+	case <-f.stopStarted:
+		// Otherwise a queued prompt would be shown during stop.
+		return errors.New("forwarder stopped")
+	default:
 	}
 	// Not set to nil, so forwardInput doesn't block forever trying to
 	// read from a nil channel.
@@ -393,7 +426,7 @@ func (f *forwarder) cursorRow() (int, error) {
 			}
 		case <-timeout:
 			return 0, errors.New("no cursor position report")
-		case <-f.stopped:
+		case <-f.stopStarted:
 			return 0, errors.New("forwarder stopped")
 		}
 	}
@@ -450,7 +483,7 @@ func (f *forwarder) waitEvent() (ptyEvent, byte, error) {
 		return eventKeyDiscardEnd, 0, nil
 	case <-resizes:
 		return eventResize, 0, nil
-	case <-f.stopped:
+	case <-f.stopStarted:
 		return eventNone, 0, errors.New("forwarder stopped")
 	}
 }

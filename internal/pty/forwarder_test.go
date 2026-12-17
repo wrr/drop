@@ -67,13 +67,14 @@ func newTestForwarder(t *testing.T, withInput bool) *testForwarder {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// Close output, so stop doesn't wait for the output drain
+		// timeout.
+		child.Close()
 		select {
-		case <-fwd.stopped:
+		case <-fwd.stopStarted:
 		default:
 			fwd.stop()
 		}
-		// Ends forwardOutput with EIO.
-		child.Close()
 		if withInput {
 			// Ends forwardInput with EOF.
 			inputWriter.Close()
@@ -185,6 +186,65 @@ func TestPauseWithholdsOutputUntilResume(t *testing.T) {
 	got = readFull(t, tf.hostOutputReader, len(sandboxOut))
 	if got != sandboxOut {
 		t.Errorf("Expected %q, got %q", sandboxOut, got)
+	}
+}
+
+// Simulates a sandboxed process that wrote output while a prompt was
+// shown, and exited before the prompt was answered.
+func TestStopWritesWithheldOutput(t *testing.T) {
+	tf := newTestForwarder(t, true)
+	if err := tf.fwd.pause(); err != nil {
+		t.Fatal(err)
+	}
+	sandboxOut := "output written during the prompt"
+	write(t, tf.sandboxPty, sandboxOut)
+	tf.sandboxPty.Close()
+
+	// The prompt, like Prompter.Ask, fails when the forwarder stops
+	// and resumes it.
+	promptDone := make(chan struct{})
+	go func() {
+		defer close(promptDone)
+		if _, _, err := tf.fwd.waitEvent(); err == nil {
+			t.Error("waitEvent: expected an error after stop")
+		}
+		tf.fwd.resume()
+	}()
+	start := time.Now()
+	tf.fwd.stop()
+	<-promptDone
+	if elapsed := time.Since(start); elapsed >= tf.fwd.outputDrainTimeout {
+		t.Errorf("stop took %v, expected to return before the %v timeout", elapsed, tf.fwd.outputDrainTimeout)
+	}
+	got := readFull(t, tf.hostOutputReader, len(sandboxOut))
+	if got != sandboxOut {
+		t.Errorf("Expected %q, got %q", sandboxOut, got)
+	}
+}
+
+func TestStopDrainTimeout(t *testing.T) {
+	tf := newTestForwarder(t, false)
+	tf.fwd.outputDrainTimeout = 50 * time.Millisecond
+	// The sandbox side stays open, so the forwarding goroutine doesn't
+	// terminate.
+	done := make(chan struct{})
+	go func() {
+		tf.fwd.stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop did not return after the drain timeout")
+	}
+}
+
+func TestPauseAfterStop(t *testing.T) {
+	tf := newTestForwarder(t, true)
+	tf.sandboxPty.Close()
+	tf.fwd.stop()
+	if err := tf.fwd.pause(); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Errorf("expected an error for pause after stop, got %v", err)
 	}
 }
 

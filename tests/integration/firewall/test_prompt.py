@@ -18,8 +18,8 @@ import threading
 
 from base import ENV_ID
 from terminal import allocate_pty
-from firewall.base import (FirewallConfig, FirewallTestBase, TEST_DOMAIN,
-                           TEST_IP, read)
+from firewall.base import (Config, FirewallConfig, FirewallTestBase,
+                           TEST_DOMAIN, TEST_IP, read)
 
 
 # Drop asks the terminal for the cursor position before showing a
@@ -43,7 +43,9 @@ def extract_port(destination):
 class PromptAnswerer:
     """Answers the firewall prompt shown on pty by pressing key.
 
-    Runs in a thread, so the test can run Drop in the foreground.
+    If key is None, only reads the output and leaves the prompt
+    unanswered. Runs in a thread, so the test can run Drop in the
+    foreground.
     """
 
     def __init__(self, pty, key):
@@ -67,6 +69,8 @@ class PromptAnswerer:
     def __exit__(self, *exc):
         self._stop.set()
         self._thread.join()
+        # Output written after the last read.
+        self._output += self.pty.read()
 
     def _run(self):
         while not self._stop.is_set():
@@ -80,7 +84,7 @@ class PromptAnswerer:
                 os.write(self.pty.parent, CURSOR_POSITION_REPORT)
                 self._cursor_queries_answered += 1
             # The choices are printed only once Drop accepts keys.
-            if '[a] allow' in self.output:
+            if self.key is not None and '[a] allow' in self.output:
                 os.write(self.pty.parent, self.key)
                 self.answered = True
                 return
@@ -221,6 +225,27 @@ class TestPrompt(FirewallTestBase):
         # Ensure the saved rule is loaded.
         fw_config = FirewallConfig(default_action='allow')
         self.assert_lookup_denied(fw_config)
+
+    @allocate_pty
+    def test_output_written_during_unanswered_prompt(self, pty):
+        # When the sandboxed processes terminate while prompt is shown
+        # (pty forwarding is paused), cleanup should discard the
+        # prompt and resume forwarding to show any pending output to
+        # the user.
+        self.drop_init()
+        config = Config(firewall=FirewallConfig(default_action='ask',
+                                                ask_fallback='deny'))
+        # The sleep lets the prompt open before bye is written.
+        command = (f"sh -c 'echo start; getent ahostsv4 {TEST_DOMAIN} & "
+                   "sleep 1; echo bye'")
+        with PromptAnswerer(pty, None) as answerer:
+            result = self.drop_run(command, config=config, stdin=pty.child,
+                                   stdout=pty.child, stderr=pty.child)
+        self.assertEqual(0, result.returncode)
+        output = answerer.output
+        prompt_pos = output.find(f'Allow connections to {TEST_DOMAIN}?')
+        self.assertNotEqual(-1, prompt_pos, output)
+        self.assertGreater(output.rfind('bye'), prompt_pos, output)
 
 
 class TestPromptGvisor(TestPrompt):
