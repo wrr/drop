@@ -247,6 +247,28 @@ class TestPrompt(FirewallTestBase):
         self.assertNotEqual(-1, prompt_pos, output)
         self.assertGreater(output.rfind('bye'), prompt_pos, output)
 
+    @allocate_pty
+    def test_prompt_ctrl_c(self, pty):
+        self.drop_init()
+        # Ctrl-C denies, the fallback isn't used.
+        config = Config(firewall=FirewallConfig(default_action='ask',
+                                                ask_fallback='allow'))
+        command = f"sh -c 'getent ahostsv4 {TEST_DOMAIN}; echo after'"
+        queries_before = self.dns.queries
+        with PromptAnswerer(pty, b'\x03') as answerer:
+            result = self.drop_run(command, config=config, stdin=pty.child,
+                                   stdout=pty.child, stderr=pty.child)
+        self.assertTrue(answerer.answered)
+        # Ctrl-C is also passed to the program, which is killed by
+        # SIGINT.
+        self.assertEqual(130, result.returncode)
+        self.assertNotIn('after', answerer.output)
+        self.assertEqual(0, self.dns.queries - queries_before)
+        entry = self.log_entry()
+        self.assertEqual('deny', entry.action)
+        self.assertEqual('Ctrl-C: prompt interrupted', entry.reason)
+        self.assertIsNone(entry.prompt)
+
 
 class TestPromptGvisor(TestPrompt):
     runtime = 'gvisor'

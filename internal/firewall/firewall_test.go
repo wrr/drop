@@ -504,6 +504,22 @@ func TestPromptAnswerLogged(t *testing.T) {
 	}
 }
 
+func TestPromptInterrupted(t *testing.T) {
+	p := &fakePrompter{err: pty.ErrInterrupted}
+	// Interrupted prompts are denied, not handled by the fallback.
+	fw, _ := newTestFirewall(Ask, Allow)
+	fw.SetPrompter(p)
+	out := captureLog(fw)
+	lookupDenied(t, fw, "example.com.")
+	lookupDenied(t, fw, "example.com.")
+	if p.asked != 1 {
+		t.Errorf("asked %d times, want 1", p.asked)
+	}
+	if w := `action=deny reason="Ctrl-C: prompt interrupted"`; !strings.Contains(out.String(), w) {
+		t.Errorf("log %q does not contain %q", out, w)
+	}
+}
+
 func TestFilterConnectionRecordsDestination(t *testing.T) {
 	fw, _ := newTestFirewall(Allow, Deny)
 	fw.resolvedAddrs.add("a.com", []netip.Addr{testDst.addr})

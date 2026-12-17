@@ -17,6 +17,7 @@ package firewall
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -345,14 +346,22 @@ func (f *Firewall) ask(dst destination, formatQuestion func(maxWidth int) []pty.
 		return f.askFallback
 	}
 	choice, err := f.prompter.Ask(formatQuestion, promptChoices)
-	if err != nil {
-		actionLog.setReason("ask fallback: " + err.Error())
-		return f.askFallback
-	}
 	action := Deny
-	actionLog.promptChoice(choice)
-	if choice.Key == 'a' || choice.Key == 'A' {
-		action = Allow
+	if err != nil {
+		if errors.Is(err, pty.ErrInterrupted) {
+			// Denied to the end of the run, so the prompt isn't shown again.
+			// Ctrl-C is also forwarded to the program and should in most
+			// cases terminate it.
+			actionLog.setReason("Ctrl-C: prompt interrupted")
+		} else {
+			actionLog.setReason("ask fallback: " + err.Error())
+			return f.askFallback
+		}
+	} else {
+		actionLog.promptChoice(choice)
+		if choice.Key == 'a' || choice.Key == 'A' {
+			action = Allow
+		}
 	}
 	rule := answerRule(action, dst)
 	f.rules.Add(rule)

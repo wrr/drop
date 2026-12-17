@@ -42,6 +42,8 @@ const (
 	outputDrainTimeout = time.Second
 	// Some terminals do not reply to the cursor position query.
 	cursorQueryTimeout = 500 * time.Millisecond
+	// The byte Ctrl-C sends in raw mode.
+	ctrlC = 0x03
 )
 
 // ptyEvent is an event that can be generated while the forwarder is
@@ -86,6 +88,11 @@ type forwarder struct {
 	// How long the input is discarded after pause and after each
 	// discarded key.
 	pausedInputDiscard time.Duration
+	// Input to be written to the sandbox PTY by the forwardInput
+	// goroutine. Never closed, so resume can send pending ctrlC even
+	// after forwardInput terminated. Buffered, so resume's send doesn't
+	// depend on the writer being ready to receive.
+	sandboxIn chan []byte
 
 	mu     sync.Mutex
 	paused chan struct{}
@@ -101,6 +108,9 @@ type forwarder struct {
 	// Receives all input while cursorRow waits for the reply, nil
 	// otherwise.
 	cursorReport chan []byte
+	// Ctrl-C was pressed while paused. It is passed to the sandboxed
+	// process on resume.
+	ctrlCPending bool
 }
 
 // newForwarder creates forwarder and, on success, takes ownership of
@@ -118,6 +128,7 @@ func newForwarder(sandboxPty, hostOutput, hostInput *os.File, resized <-chan os.
 		paused:             make(chan struct{}),
 		cursorQueryTimeout: cursorQueryTimeout,
 		pausedInputDiscard: pausedInputDiscard,
+		sandboxIn:          make(chan []byte, 1),
 	}
 	if err := fwd.copyWindowSize(); err != nil {
 		return nil, fmt.Errorf("copy window size: %v", err)
@@ -160,13 +171,16 @@ func (f *forwarder) forwardInput() {
 	// Writing is done in a separate goroutine, so when the sandbox
 	// doesn't read its input and the write blocks, the forwarder can
 	// still be paused and capture input.
-	sandboxIn := make(chan []byte)
-	defer close(sandboxIn)
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
-		for input := range sandboxIn {
-			if _, err := f.sandboxPty.Write(input); err != nil {
+		for {
+			select {
+			case input := <-f.sandboxIn:
+				if _, err := f.sandboxPty.Write(input); err != nil {
+					return
+				}
+			case <-f.stopStarted:
 				return
 			}
 		}
@@ -179,7 +193,7 @@ func (f *forwarder) forwardInput() {
 			input := buf[:n]
 			if f.routeInput(input) {
 				select {
-				case sandboxIn <- bytes.Clone(input):
+				case f.sandboxIn <- bytes.Clone(input):
 				case <-f.pausedCh():
 				case <-writerDone:
 					return
@@ -218,6 +232,13 @@ func (f *forwarder) routeInput(input []byte) bool {
 	if !f.isPaused() {
 		return true
 	}
+	same := sameBytes(input)
+	if len(input) > 0 && same && input[0] == ctrlC {
+		// Not discarded, also when waiting for the cursor position.
+		f.ctrlCPending = true
+		f.captureKey(ctrlC)
+		return false
+	}
 	if f.cursorReport != nil {
 		// Keys pressed while waiting for the cursor position
 		// are discarded by cursorRow.
@@ -232,7 +253,7 @@ func (f *forwarder) routeInput(input []byte) bool {
 		f.discardTimer.Reset(f.pausedInputDiscard)
 		return false
 	}
-	if len(input) == 0 || !sameBytes(input) {
+	if len(input) == 0 || !same {
 		// The dialog needs only a single key. Special keys (arrows,
 		// function keys), mouse events and pastes arrive as multi-byte
 		// reads, which are discarded, otherwise their individual bytes
@@ -241,12 +262,17 @@ func (f *forwarder) routeInput(input []byte) bool {
 		// accepted.
 		return false
 	}
+	f.captureKey(input[0])
+	return false
+}
+
+// captureKey makes key available to waitEvent. f.mu must be held.
+func (f *forwarder) captureKey(key byte) {
 	select {
-	case f.capturedKey <- input[0]:
+	case f.capturedKey <- key:
 	default:
 		// No more space, the interactive prompt needs only a single key.
 	}
-	return false
 }
 
 // forwardOutput copies the sandboxed process output to the host
@@ -371,6 +397,15 @@ func (f *forwarder) resume() {
 	close(f.capturedKey)
 	f.capturedKey = nil
 	f.pausedResize = nil
+	if f.ctrlCPending {
+		f.ctrlCPending = false
+		select {
+		case f.sandboxIn <- []byte{ctrlC}:
+		default:
+			// The buffer is full: the sandboxed process doesn't read its
+			// input, or it exited and the writer stopped.
+		}
+	}
 }
 
 // write writes to paused terminal.
@@ -448,7 +483,9 @@ func (f *forwarder) winSize() (int, int, error) {
 // Immediately after the pause(), keys are discarded and no eventKey
 // events are delivered. When the user stops typing, the discard
 // period ends and eventKeyDiscardEnd is delivered. Then, eventKey
-// events are delivered when the user presses keys.
+// events are delivered when the user presses keys. Ctrl-C is never
+// discarded, and it is also passed to the sandboxed process on
+// resume.
 //
 // Key delivery is simplistic, to avoid complications with
 // multi-byte key parsing. It is only sufficient for the simple

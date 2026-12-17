@@ -324,6 +324,39 @@ func TestRouteInput(t *testing.T) {
 	}
 }
 
+func TestPausedCtrlC(t *testing.T) {
+	tf := newTestForwarder(t, true)
+	f := tf.fwd
+	if err := f.pause(); err != nil {
+		t.Fatal(err)
+	}
+	// Captured during the discard period and while waiting for the
+	// cursor position.
+	f.routeInput([]byte{ctrlC, ctrlC})
+	f.mu.Lock()
+	f.cursorReport = make(chan []byte, 1)
+	f.mu.Unlock()
+	f.routeInput([]byte{ctrlC})
+	if n := len(f.capturedKey); n != 2 {
+		t.Errorf("captured %d keys, want 2", n)
+	}
+	if event, key, err := f.waitEvent(); err != nil || event != eventKey || key != ctrlC {
+		t.Errorf("waitEvent = %v, %q, %v, want Ctrl-C", event, key, err)
+	}
+
+	f.resume()
+	if got := readFull(t, tf.sandboxPty, 1); got != "\x03" {
+		t.Errorf("sandbox got %q, want Ctrl-C", got)
+	}
+	// Passed only once.
+	f.mu.Lock()
+	pending := f.ctrlCPending
+	f.mu.Unlock()
+	if pending {
+		t.Error("Ctrl-C still pending after resume")
+	}
+}
+
 func TestInputDiscardEnds(t *testing.T) {
 	tf := newTestForwarder(t, true)
 	f := tf.fwd

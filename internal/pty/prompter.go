@@ -79,6 +79,9 @@ func newPrompter(fwd *forwarder) *Prompter {
 	}
 }
 
+// ErrInterrupted is returned by Ask after Ctrl-C was pressed.
+var ErrInterrupted = errors.New("interrupted with Ctrl-C")
+
 // Ask displays a dialog window to the user with the question and
 // choices describing the possible answers. Returns the choice selected
 // by the user. Fails if the terminal size is not known.
@@ -120,6 +123,9 @@ func (p *Prompter) Ask(formatQuestion func(maxWidth int) []Line, choices []Choic
 				return Choice{}, err
 			}
 		case eventKey:
+			if key == ctrlC {
+				return Choice{}, ErrInterrupted
+			}
 			if d.tooSmall {
 				// Ignore all keys, the user can't see the choices.
 				continue

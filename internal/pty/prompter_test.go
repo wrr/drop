@@ -15,6 +15,7 @@
 package pty
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -410,5 +411,35 @@ func TestAskScrollsContentForDialog(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Ask didn't return")
+	}
+}
+
+func TestAskCtrlC(t *testing.T) {
+	tf := newTestForwarder(t, true)
+	p := newPrompter(tf.fwd)
+	if err := setWinsize(tf.hostOutputReader, &unix.Winsize{Row: 10, Col: 40}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		formatQuestion := func(int) []Line { return plainLines("Allow?") }
+		_, err := p.Ask(formatQuestion, []Choice{{Key: 'y', Label: "yes"}})
+		done <- err
+	}()
+	readUntil(t, tf.hostOutputReader, cursorPositionQuery)
+	write(t, tf.hostInputWriter, "\x1b[1;1R")
+	readUntil(t, tf.hostOutputReader, "Allow?")
+	// Accepted during the input discard period.
+	write(t, tf.hostInputWriter, "\x03")
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrInterrupted) {
+			t.Errorf("Ask error = %v, want ErrInterrupted", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ask didn't return")
+	}
+	if got := readFull(t, tf.sandboxPty, 1); got != "\x03" {
+		t.Errorf("sandbox got %q, want Ctrl-C", got)
 	}
 }

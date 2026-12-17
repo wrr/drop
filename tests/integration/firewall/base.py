@@ -50,6 +50,7 @@ class LogEntry:
     domain: str | None = None
     # Set when the user answered a prompt: the key pressed.
     prompt: str | None = None
+    reason: str | None = None
 
     @classmethod
     def parse(cls, line):
@@ -66,6 +67,7 @@ class LogEntry:
                 domains=fields.get('domains'),
                 domain=fields.get('domain'),
                 prompt=fields.get('prompt'),
+                reason=fields.get('reason'),
             )
         except (KeyError, ValueError) as ex:
             raise ValueError(f'Invalid log line: {line}') from ex
