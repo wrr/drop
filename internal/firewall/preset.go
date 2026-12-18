@@ -58,6 +58,21 @@ const localnetRules = `# Filters connections to the local network.
 %[1]s [ff00::/8]
 `
 
+const dnsRules = `# Denies DNS queries that bypass Drop's localhost DNS server.
+#
+# Drop's DNS server applies the firewall's domain rules.
+# Connecting directly to other DNS servers bypasses the rules.
+#
+# DNS over HTTPS (DoH) uses port 443, so generic address rules can't
+# block it without blocking all HTTPS traffic. With the default_action
+# "ask", connections to DoH servers (such as dns.google or
+# cloudflare-dns.com) are prompted like any other, and can be denied.
+
+# DNS (53), DNS over TLS (853/tcp) and DNS over QUIC (853/udp).
+deny 0.0.0.0/0:53,853
+deny [::/0]:53,853
+`
+
 type preset struct {
 	// File name in the config dir.
 	name    string
@@ -68,6 +83,7 @@ type preset struct {
 var presets = []preset{
 	{name: "localnet_deny.rules", content: fmt.Sprintf(localnetRules, "deny")},
 	{name: "localnet_ask.rules", content: fmt.Sprintf(localnetRules, "ask")},
+	{name: "dns_deny.rules", content: dnsRules},
 }
 
 func findPreset(name string) (preset, bool) {

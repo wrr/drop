@@ -15,6 +15,7 @@
 package firewall
 
 import (
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,6 +64,44 @@ func TestLocalnetPresets(t *testing.T) {
 		}
 		if len(all) != ruleCount {
 			t.Errorf("%s: %d rules, want %d", tc.name, len(all), ruleCount)
+		}
+	}
+}
+
+func TestDNSPreset(t *testing.T) {
+	p, ok := findPreset("dns_deny.rules")
+	if !ok {
+		t.Fatal("not a preset")
+	}
+	path := filepath.Join(t.TempDir(), p.name)
+	if err := os.WriteFile(path, []byte(p.content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rules := newEmptyRuleSet(Ask)
+	if err := addRulesFromFile(path, rules); err != nil {
+		t.Fatal(err)
+	}
+	// IP address rules should take priority over a rule that allows a
+	// domain.
+	addTestRules(t, rules, []string{"allow dns.google"})
+	cases := []struct {
+		addr  string
+		port  int
+		proto string
+		want  Action
+	}{
+		{"8.8.8.8", 53, "udp", Deny},
+		{"8.8.8.8", 53, "tcp", Deny},
+		{"8.8.8.8", 853, "tcp", Deny},
+		{"8.8.8.8", 853, "udp", Deny},
+		{"2001:4860:4860::8888", 53, "udp", Deny},
+		{"2001:4860:4860::8888", 853, "tcp", Deny},
+		{"8.8.8.8", 443, "tcp", Allow},
+	}
+	for _, c := range cases {
+		d := destination{addr: netip.MustParseAddr(c.addr), port: c.port, proto: c.proto, domain: "dns.google"}
+		if got := rules.connectionAction(d); got != c.want {
+			t.Errorf("%s:%d/%s: %s, want %s", c.addr, c.port, c.proto, got, c.want)
 		}
 	}
 }

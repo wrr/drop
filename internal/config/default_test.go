@@ -101,7 +101,10 @@ func TestWriteBase(t *testing.T) {
 	if fw.AskFallback != "deny" {
 		t.Errorf("Expected ask_fallback 'deny', got %q", fw.AskFallback)
 	}
-	expectedRuleFiles := []string{filepath.Join(tempDir, "localnet_ask.rules")}
+	expectedRuleFiles := []string{
+		filepath.Join(tempDir, "localnet_ask.rules"),
+		filepath.Join(tempDir, "dns_deny.rules"),
+	}
 	if !slices.Equal(fw.RuleFiles, expectedRuleFiles) {
 		t.Errorf("Expected rule_files %v, got %v", expectedRuleFiles, fw.RuleFiles)
 	}

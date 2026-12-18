@@ -46,7 +46,8 @@ class TestInit(TestBase):
                         f'Env config was not created: {env_config_path}')
         self.assertTrue(os.path.exists(base_config_path),
                         f'Base config was not created: {base_config_path}')
-        for preset in ['localnet_deny.rules', 'localnet_ask.rules']:
+        for preset in ['localnet_deny.rules', 'localnet_ask.rules',
+                       'dns_deny.rules']:
             preset_path = self.config_dir() / preset
             self.assertTrue(os.path.exists(preset_path),
                             f'Preset was not created: {preset_path}')

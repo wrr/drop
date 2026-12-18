@@ -269,9 +269,9 @@ default_action = "ask"
 ask_fallback = "deny"
 
 # Files with firewall rules.
-# Drop creates two preset rule files that can be listed here:
-# localnet_ask.rules and localnet_deny.rules.
-rule_files = ["localnet_ask.rules"]
+# Drop creates preset rule files that can be listed here:
+# localnet_ask.rules, localnet_deny.rules and dns_deny.rules.
+rule_files = ["localnet_ask.rules", "dns_deny.rules"]
 
 # Inline rules, in the same format as in rule files:
 # ACTION DOMAIN | ACTION IP[/PREFIX][:PORTS][/PROTO].

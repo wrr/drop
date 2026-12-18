@@ -158,17 +158,19 @@ connection is allowed. Otherwise the `default_action` is used.
 
 ### Presets
 
-Drop creates two preset rule files in the config directory, which can
+Drop creates preset rule files in the config directory, which can
 be listed in `rule_files`:
 
 - `localnet_ask.rules` - asks before connecting to local network
   addresses (used by the default `base.toml`).
 - `localnet_deny.rules` - denies connections to local network
    addresses.
+- `dns_deny.rules` - denies DNS queries to DNS servers other than
+  Drop's own, on ports 53 and 853 (used by the default `base.toml`).
 
-The presets cover private IPv4 and IPv6 ranges, link-local and
+The localnet presets cover private IPv4 and IPv6 ranges, link-local and
 multicast addresses. Because IP address rules take priority over
-domain rules, the presets also apply when an allowed domain resolves
+domain rules, they also apply when an allowed domain resolves
 to a local address, which mitigates DNS rebinding.
 
 Public addresses of your network aren't covered. To include
