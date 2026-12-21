@@ -16,6 +16,8 @@ unexpected outgoing connections can reveal malicious code, which
 often contacts an attacker-controlled server to receive commands or
 upload the user's data.
 
+{{< asciinema file="drop-firewall-demo.cast" speed="1" poster="npt:0:6" >}}
+
 With the firewall enabled, Drop starts a DNS server which listens for
 DNS queries in the sandbox network namespace, but runs in the host
 process namespace, so it is well isolated from the sandbox. The server
