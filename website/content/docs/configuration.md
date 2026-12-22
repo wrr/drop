@@ -292,15 +292,88 @@ The command-line modifier `-U, --udp-host` adds to the list for this run only:
 drop run --udp-host 111
 ```
 
+### `[net.firewall]`
+
+Enables the [firewall]({{< ref "firewall.md" >}})
+and groups all the firewall settings. The firewall is not used if
+`net.mode` is set to `"off"`, because in this mode the sandbox has no
+network access.
+
+#### `enabled`
+
+`enabled = false` disables the firewall.
+
+#### `log`
+
+`log = false` disables the firewall logging. If log is enabled
+(default), all connection attempts and DNS queries sent from the
+sandbox to Drop's DNS server are logged. By default the log file
+is at `~/.local/share/drop/envs/<env-id>/log/firewall.log`.
+
+#### `default_action`
+
+An action to take if no rule matches the traffic.
+
+- `default_action = "ask"` (default) - display the interactive prompt.
+- `default_action = "deny"` - deny the connection or the DNS query.
+- `default_action = "allow"` - allow the connection or the DNS query.
+
+#### `ask_fallback`
+
+An action to take if an interactive prompt cannot be shown to the user
+(for example, if a sandbox is run without a terminal
+attached). Allowed values are `"deny"` (default) or `"allow"`.
+
+#### `rule_files`
+
+A list of file paths with firewall [rules]({{< ref "firewall.md#rules" >}})
+to be loaded. Relative paths are resolved relative to the location of
+the config file.
+
+Example:
+```
+rule_files = [
+  "localnet_ask.rules",
+  "dns_deny.rules",
+]
+```
+
+#### `rules`
+
+A list of inline rules, in the same format as in rule files. Inline
+rules are loaded after the rules from `rule_files`.
+
+Example:
+```
+rules = [
+  "allow pypi.org",
+  "allow files.pythonhosted.org",
+  "deny 192.168.1.1:80",
+]
+```
+
+#### `saved_rule_file`
+
+A path to a file where interactive prompt 'Always allow' and 'Always
+deny' answers are saved as rules. A relative path is resolved relative
+to the location of the config file.
+
+Rules from a `saved_rule_file` are automatically loaded; the file path
+doesn't need to be repeated in the `rule_files` list.
+
+If not set, `<env-id>.env.rules` is used. This is also the only rule
+file automatically removed by Drop when the Drop environment is
+removed.
+
 ### `extends`
 
 To allow configuration reuse, a Drop config file can extend another Drop
 config file.
 
 All the list settings set in the child config file are appended to the
-equivalent list settings from the parent config. The `runtime` and
-`net.mode`, if set in the child file, override the settings from the
-parent.
+equivalent list settings from the parent config. Single-value settings
+(such as `runtime` or `net.mode`), if set in the child file, override the
+settings from the parent.
 
 Example:
 ```

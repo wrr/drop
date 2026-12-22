@@ -2,7 +2,6 @@
 title: Firewall
 description: ""
 weight: 5
-draft: true
 ---
 
 Many sandboxed workflows need to contact only a handful of external
@@ -35,6 +34,27 @@ of course still applied on top of Drop rules.
 
 {{< include "images/drop-firewall.svg" >}}
 
+## Enabling the firewall
+
+The firewall is enabled when the config has a
+[`[net.firewall]`]({{< ref "configuration.md#netfirewall" >}}) setting
+and [`net.mode`]({{< ref "configuration.md#mode" >}}) is
+`"isolated"` (the default). The TOML configs created by `drop init`
+enable the firewall.
+
+To disable the firewall, set in `base.toml` or in an environment's
+config:
+
+```
+[net.firewall]
+enabled = false
+```
+
+Environment-specific configs and `base.toml` created before Drop 0.4
+have no `[net.firewall]` setting, so the firewall stays disabled for
+existing environments until the setting is added to one of these
+files.
+
 ## Interactive prompt
 
 The firewall `ask` action displays an interactive prompt with the
@@ -43,7 +63,7 @@ details of a DNS query or a connection. The user can choose:
 - `allow` or `deny` - the decision applies to the rest of the
   current Drop run, but is not saved for future runs.
 - `always allow` or `always deny` - the decision is appended as a
-  firewall rule to [`saved_rule_file`](#saved_rule_file) and applies
+  firewall rule to [`saved_rule_file`]({{< ref "configuration.md#saved_rule_file" >}}) and applies
   to the current and future Drop runs.
 
 `saved_rule_file` can be edited at any time to inspect and remove
@@ -132,13 +152,17 @@ When a connection is made, IP address rules are matched against the
 connection parameters. If multiple rules match the connection, the
 rule loaded last is used. Rules are loaded in the following order:
 
-1) Rules from files specified in `rule_files` in the order the files are listed.
-2) Inline rules specified on the `rules` list.
-3) Rules from the `saved_rule_file`, which includes all the prompt answers.
+1) Rules from files specified in [`rule_files`]({{< ref
+"configuration.md#rule_files" >}}) in the order the files are listed.
+2) Inline rules specified on the [`rules`]({{< ref
+"configuration.md#rules" >}}) list.
+3) Rules from the [`saved_rule_file`]({{< ref
+"configuration.md#saved_rule_file" >}}), which includes all the prompt
+answers.
 
 If no IP address rule matches the connection, but the IP address
 belongs to a domain that was allowed during a DNS lookup, the
-connection is allowed. Otherwise the `default_action` is used.
+connection is allowed. Otherwise the [`default_action`]({{< ref "configuration.md#default_action" >}}) is used.
 
 #### Examples
 
@@ -169,7 +193,7 @@ rule_files = ["dns_deny.rules", "localnet_ask.rules"]
 ### Presets
 
 Drop creates preset rule files in the config directory, which can
-be listed in `rule_files`:
+be listed in [`rule_files`]({{< ref "configuration.md#rule_files" >}}):
 
 - `localnet_ask.rules` - asks before connecting to local network
   addresses (used by the default `base.toml`).
@@ -200,58 +224,3 @@ fail. But a direct connection to `203.0.113.23` will be allowed, and
 this direct connection can be used to make an HTTP request to
 `evil.com`. The firewall doesn't work on application level and doesn't
 examine content of HTTP requests.
-
-## Configuration
-
-### `[net.firewall]`
-
-Enables the firewall and groups all the firewall settings. The
-firewall is not used if `net.mode` is set to `"off"`, because in this
-mode the sandbox has no network access.
-
-#### `default_action`
-
-An action to take if no rule matches the traffic.
-
-- `default_action = "ask"` (default) - display the interactive prompt.
-- `default_action = "deny"` - deny the connection or the DNS query.
-- `default_action = "allow"` - allow the connection or the DNS query.
-
-#### `ask_fallback`
-
-An action to take if an interactive prompt cannot be shown to the user
-(for example, if a sandbox is run without a terminal
-attached). Allowed values are `"deny"` (default) or `"allow"`.
-
-#### `rule_files`
-
-A list of file paths with firewall rules to be loaded. Relative paths
-are resolved relative to the location of the config file.
-
-#### `saved_rule_file`
-
-A path to a file where interactive prompt 'Always allow' and 'Always
-deny' answers are saved as rules. A relative path is resolved relative
-to the location of the config file.
-
-Rules from a `saved_rule_file` are automatically loaded; the file path
-doesn't need to be repeated in the `rule_files` list.
-
-If not set, `<env-id>.env.rules` is used. This is also the only rule
-file automatically removed by Drop when the Drop environment is
-removed.
-
-#### `rules`
-
-A list of inline rules.
-
-#### `log`
-
-`log = false` disables the firewall logging. If log is enabled
-(default), all connection attempts and DNS queries sent from the
-sandbox to Drop's DNS server are logged. By default the log file
-is at `~/.local/share/drop/envs/<env-id>/log/firewall.log`.
-
-#### `enabled`
-
-`enabled = false` disables the firewall.
