@@ -67,14 +67,14 @@ class TestFirewallCore(FirewallTestBase):
 
     def test_rule_matching(self):
         # Load order: rule files in the listed order, inline rules,
-        # saved rules. On a specificity tie the later rule wins.
+        # saved rules. The last matching address rule wins.
         self.drop_init()
         denied_domain = 'denied.test'
         first = 'first.rules'
         self.write_rule_file(first, [
             f'allow {TEST_IP}:1201',  # used
             f'allow {TEST_IP}:1202',  # overridden by second
-            # used, more specific than the later deny in the second file
+            # overridden by the broader deny in the second file
             f'allow {TEST_IP}:1205/tcp',
             f'allow {TEST_DOMAIN}',  # used
             f'allow {denied_domain}',  # overridden by second
@@ -83,12 +83,13 @@ class TestFirewallCore(FirewallTestBase):
         self.write_rule_file(second, [
             f'deny {TEST_IP}:1202',  # used
             f'deny {TEST_IP}:1203',  # overridden by inline rule
-            f'deny {TEST_IP}:1205',  # used, only for udp
+            f'deny {TEST_IP}:1205',  # used, only for tcp
             f'deny {denied_domain}',  # used
         ])
         saved = 'saved.rules'
         self.write_rule_file(saved, [
-            f'deny {TEST_IP}:1204',  # used, only for tcp
+            f'deny {TEST_IP}:1204',  # used
+            f'allow {TEST_IP}:1205/udp',  # used
         ])
         fw_config = FirewallConfig(
             default_action='deny',
@@ -96,16 +97,16 @@ class TestFirewallCore(FirewallTestBase):
             rules=[
                 f'allow {TEST_IP}:1203',  # used
                 f'allow {TEST_IP}:1204',  # overridden by saved
-                f'allow {TEST_IP}:1204/udp',  # used
+                f'allow {TEST_IP}:1204/udp',  # overridden by saved
             ],
             saved_rule_file=saved)
         self.assert_echo_allowed(fw_config, port=1201)
         self.assert_echo_denied(fw_config, port=1202)
         self.assert_echo_allowed(fw_config, port=1203)
         self.assert_echo_denied(fw_config, port=1204)
-        self.assert_echo_allowed(fw_config, port=1204, proto='udp')
-        self.assert_echo_allowed(fw_config, port=1205)
-        self.assert_echo_denied(fw_config, port=1205, proto='udp')
+        self.assert_echo_denied(fw_config, port=1204, proto='udp')
+        self.assert_echo_denied(fw_config, port=1205)
+        self.assert_echo_allowed(fw_config, port=1205, proto='udp')
 
         self.assert_lookup_allowed(fw_config)
         self.assert_lookup_denied(fw_config, domain=denied_domain)

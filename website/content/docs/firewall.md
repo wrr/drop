@@ -128,25 +128,7 @@ protocol, it matches all protocols.
 
 When a connection is made, IP address rules are matched against the
 connection parameters. If multiple rules match the connection, the
-most specific one is used:
-
-First, the range is checked:
-
-* Rules with a more specific IP address range win over the rules with
-  broader IP address ranges.
-
-If after the range check still multiple rules match, port is checked:
-
-* Rules with the port matching the connection win over the rules
-  without the port specified.
-
-If still multiple rules match, protocol is checked:
-
-* Rules with the protocol matching the connection win over the rules
-  without the protocol specified.
-
-If still multiple rules match, the rule loaded last is used. Rules are
-loaded in the following order:
+rule loaded last is used. Rules are loaded in the following order:
 
 1) Rules from files specified in `rule_files` in the order the files are listed.
 2) Inline rules specified on the `rules` list.
@@ -155,6 +137,32 @@ loaded in the following order:
 If no IP address rule matches the connection, but the IP address
 belongs to a domain that was allowed during a DNS lookup, the
 connection is allowed. Otherwise the `default_action` is used.
+
+#### Examples
+
+An exception to a rule should be defined after it:
+
+```
+deny 192.168.0.0/16
+# Overrides the broad deny, because it is defined after it:
+allow 192.168.1.50:80/tcp
+```
+
+With the default order of preset rule files, the connection to a
+local network DNS server at `192.168.1.1:53` is denied, because the
+broad `dns_deny.rules` is listed after the `localnet_ask.rules`:
+
+```
+rule_files = ["localnet_ask.rules", "dns_deny.rules"]
+```
+
+In contrast, with the following order, the connection to
+`192.168.1.1:53` shows an interactive prompt, because
+the `localnet_ask.rules` is listed after the `dns_deny.rules`:
+
+```
+rule_files = ["dns_deny.rules", "localnet_ask.rules"]
+```
 
 ### Presets
 

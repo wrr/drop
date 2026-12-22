@@ -159,27 +159,6 @@ func (r *Rule) matches(d destination) bool {
 	return r.addr.Contains(d.addr)
 }
 
-// compareSpecificity returns 1 if r is more specific than o, 0 if
-// they are equally specific, and -1 if o is more specific.
-func (r *Rule) compareSpecificity(o *Rule) int {
-	result := func(b bool) int {
-		if b {
-			return 1
-		}
-		return -1
-	}
-	if rb, ob := r.addr.Bits(), o.addr.Bits(); rb != ob {
-		return result(rb > ob)
-	}
-	if r.hasPorts() != o.hasPorts() {
-		return result(r.hasPorts())
-	}
-	if r.hasProto() != o.hasProto() {
-		return result(r.hasProto())
-	}
-	return 0
-}
-
 // parseRule parses a firewall rule from a string config line.
 // Example valid strings:
 //

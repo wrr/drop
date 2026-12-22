@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -33,10 +32,9 @@ type RuleSet struct {
 	savedRuleFile string
 
 	// mu guards all the fields below.
-	mu        sync.Mutex
-	addrRules map[netip.Addr][]Rule
-	// Ranges that cover more than one address.
-	prefixRules []Rule
+	mu sync.Mutex
+	// In the order added.
+	addrRules   []Rule
 	domainRules map[string]Rule
 }
 
@@ -112,26 +110,20 @@ func addRulesFromFile(path string, rules *RuleSet) error {
 // traffic that no rule matches.
 func newEmptyRuleSet(defaultAction Action) *RuleSet {
 	return &RuleSet{
-		addrRules:     make(map[netip.Addr][]Rule),
 		domainRules:   make(map[string]Rule),
 		defaultAction: defaultAction,
 	}
 }
 
-// Add adds the rule to the set. Of equally specific rules matching the
-// same traffic, the one added later is used.
+// Add adds the rule to the set.
 func (rs *RuleSet) Add(r Rule) {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
-	switch {
-	case r.domain != "":
+	if r.domain != "" {
 		rs.domainRules[r.domain] = r
-	case r.addr.IsSingleIP():
-		addr := r.addr.Addr()
-		rs.addrRules[addr] = append(rs.addrRules[addr], r)
-	default:
-		rs.prefixRules = append(rs.prefixRules, r)
+	} else {
+		rs.addrRules = append(rs.addrRules, r)
 	}
 }
 
@@ -178,22 +170,12 @@ func (rs *RuleSet) connectionAction(d destination) Action {
 
 	// Rules never contain IPv4-mapped addresses.
 	d.addr = d.addr.Unmap()
-	bestMatch := func(rules []Rule) *Rule {
-		var best *Rule
-		for i := range rules {
-			r := &rules[i]
-			if r.matches(d) && (best == nil || r.compareSpecificity(best) >= 0) {
-				best = r
-			}
+	for i := len(rs.addrRules) - 1; i >= 0; i-- {
+		// If several rules match the destination, the one added last is
+		// used.
+		if r := &rs.addrRules[i]; r.matches(d) {
+			return r.action
 		}
-		return best
-	}
-
-	if b := bestMatch(rs.addrRules[d.addr]); b != nil {
-		return b.action
-	}
-	if b := bestMatch(rs.prefixRules); b != nil {
-		return b.action
 	}
 
 	// Address rules take priority over domain rules.

@@ -321,17 +321,19 @@ func TestConnectionAction(t *testing.T) {
 		{[]string{"deny example.com", "allow 1.2.3.4:443"}, "example.com", "1.2.3.4", 443, Allow},
 		{[]string{"deny example.com", "allow 1.2.3.4:443"}, "example.com", "1.2.3.4", 80, Deny},
 		{[]string{"allow example.com", "deny 1.2.3.4/tcp"}, "example.com", "1.2.3.4", 443, Deny},
-		// A longer prefix wins over a shorter one.
-		{[]string{"allow 1.2.3.4", "deny 1.0.0.0/8:443"}, "", "1.2.3.4", 443, Allow},
-		{[]string{"allow 1.2.0.0/16", "deny 1.0.0.0/8"}, "", "1.2.3.4", 443, Allow},
+		// The last matching rule wins.
+		{[]string{"allow 1.2.3.4", "deny 1.0.0.0/8:443"}, "", "1.2.3.4", 443, Deny},
+		{[]string{"deny 1.0.0.0/8:443", "allow 1.2.3.4"}, "", "1.2.3.4", 443, Allow},
+		{[]string{"allow 1.2.0.0/16", "deny 1.0.0.0/8"}, "", "1.2.3.4", 443, Deny},
 		{[]string{"deny 1.0.0.0/8", "allow 1.2.0.0/16"}, "", "1.2.3.4", 443, Allow},
-		// Ports win over protocol, which wins over neither.
-		{[]string{"allow 1.2.3.4:443", "deny 1.2.3.4"}, "", "1.2.3.4", 443, Allow},
-		{[]string{"allow 1.2.3.4:443", "deny 1.2.3.4"}, "", "1.2.3.4", 80, Deny},
-		{[]string{"allow 1.2.3.4:443", "deny 1.2.3.4/tcp"}, "", "1.2.3.4", 443, Allow},
-		{[]string{"allow 1.2.3.4/tcp", "deny 1.2.3.4"}, "", "1.2.3.4", 443, Allow},
-		// Of equally specific rules, the later wins.
-		{[]string{"allow 1.2.3.4:443", "deny 1.2.3.4:80,443"}, "", "1.2.3.4", 443, Deny},
+		{[]string{"allow 1.2.3.4:443", "deny 1.2.3.4"}, "", "1.2.3.4", 443, Deny},
+		{[]string{"deny 1.2.3.4", "allow 1.2.3.4:443"}, "", "1.2.3.4", 443, Allow},
+		{[]string{"deny 1.2.3.4", "allow 1.2.3.4:443"}, "", "1.2.3.4", 80, Deny},
+		{[]string{"allow 1.2.3.4/tcp", "deny 1.2.3.4"}, "", "1.2.3.4", 443, Deny},
+		// Later rules that don't match are skipped.
+		{[]string{"allow 1.2.3.4:443", "deny 1.2.3.4:80"}, "", "1.2.3.4", 443, Allow},
+		{[]string{"allow 1.2.3.4/tcp", "deny 1.2.3.4/udp"}, "", "1.2.3.4", 443, Allow},
+		{[]string{"allow 1.0.0.0/8", "deny 2.0.0.0/8"}, "", "1.2.3.4", 443, Allow},
 		{[]string{"allow 1.2.3.4:80,443", "deny 1.2.3.4:443"}, "", "1.2.3.4", 80, Allow},
 		{[]string{"allow 1.2.3.4:80,443", "deny 1.2.3.4:443"}, "", "1.2.3.4", 443, Deny},
 		// Of domain rules, the later wins.

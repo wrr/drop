@@ -50,10 +50,7 @@ func TestLocalnetPresets(t *testing.T) {
 		if err := addRulesFromFile(path, rules); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		all := rules.prefixRules
-		for _, rs := range rules.addrRules {
-			all = append(all, rs...)
-		}
+		all := rules.addrRules
 		for _, r := range all {
 			if r.action != tc.action {
 				t.Errorf("%s: %s, want action %s", tc.name, r, tc.action)
