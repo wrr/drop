@@ -4,11 +4,13 @@
 **[droprun.sh](https://droprun.sh)** | [Documentation](https://droprun.sh/docs/)
 
 Drop allows you to easily create sandboxed environments that isolate
-programs and coding agents while preserving as many aspects of
-your work environment as possible. Drop uses your existing
-distribution, so all the programs you've installed are available in
-the sandbox. Your username is preserved, and selected configuration
-files remain readable in the sandbox.
+programs and coding agents while preserving as many aspects of your
+work environment as possible. Drop uses your existing distribution, so
+all the programs you've installed are available in the sandbox. Your
+username is preserved, and selected configuration files remain
+readable in the sandbox. A built-in firewall asks before sandboxed
+programs send DNS queries or connect to new destinations. Unexpected
+requests can reveal compromised dependencies or prompt injections.
 
 ## Quick start
 
@@ -54,10 +56,14 @@ environment.
   user is not allowed to execute.
 * Uses Linux namespaces (user, mount, PID, IPC, cgroup and network)
   to isolate sandboxed programs from the host.
-* Optionally runs sandboxed programs on the [gVisor](https://gvisor.dev) user-space
-  kernel, so they don't issue syscalls directly to the host kernel.
 * By default disallows network access to services running on
   localhost. Uses [pasta](https://passt.top) for networking.
+* Includes a [firewall](https://droprun.sh/docs/firewall/) that
+  filters and logs outgoing connections and DNS queries. It shows
+  interactive prompts for connections to new destinations. Uses
+  Netfilter for filtering.
+* Optionally runs sandboxed programs on the [gVisor](https://gvisor.dev) user-space
+  kernel, so they don't issue syscalls directly to the host kernel.
 * Drops all the capabilities before starting a sandboxed program, so
   sandboxed processes can't do privileged operations, such as bind
   mounts, within the user namespace.
